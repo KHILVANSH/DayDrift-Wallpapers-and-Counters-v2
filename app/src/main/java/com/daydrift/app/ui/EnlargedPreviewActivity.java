@@ -1,301 +1,301 @@
 package com.daydrift.app.ui;
 
+import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.SystemBarStyle;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+
 import com.daydrift.app.R;
 import com.daydrift.app.data.CounterRepository;
 import com.daydrift.app.data.WallpaperRepository;
 import com.daydrift.app.model.CounterModel;
 import com.daydrift.app.model.WallpaperConfig;
+import com.daydrift.app.render.GLMotionTextureView;
+import com.daydrift.app.util.RefreshRateHelper;
+import com.daydrift.app.util.VideoSanitizer;
 import com.daydrift.app.view.LiveWallpaperPreviewView;
-import com.google.android.material.slider.Slider;
+
+import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileInputStream;
+import java.util.Locale;
 
 public class EnlargedPreviewActivity extends AppCompatActivity {
+
     public static final String EXTRA_CONFIG_JSON = "extra_config_json";
     public static final String EXTRA_COUNTER_JSON = "extra_counter_json";
 
-    private TextureView videoTextureView;
-    private LiveWallpaperPreviewView previewView;
-    private Slider sliderScale;
-    private Slider sliderRotation;
-    private CounterRepository counterRepo;
     private WallpaperRepository wallpaperRepo;
-    private CounterModel counterWorkingCopy;
+    private CounterRepository counterRepo;
     private WallpaperConfig wallpaperConfig;
+    private CounterModel counterWorkingCopy;
+
+    private GLMotionTextureView enlargedMotionView;
+    private TextureView enlargedVideoTextureView;
+    private LiveWallpaperPreviewView enlargedPreviewView;
+    private TextView tvTransformMetrics;
 
     private MediaPlayer mediaPlayer;
     private Surface videoSurface;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        EdgeToEdge.enable(this,
+                SystemBarStyle.dark(Color.TRANSPARENT),
+                SystemBarStyle.dark(Color.TRANSPARENT));
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_enlarged_preview);
 
-        View topBar = findViewById(R.id.enlargedTopBar);
-        View bottomDock = findViewById(R.id.enlargedBottomDock);
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (v, windowInsets) -> {
-            androidx.core.graphics.Insets insets = windowInsets.getInsets(
-                androidx.core.view.WindowInsetsCompat.Type.systemBars()
-            );
-            if (topBar != null) {
-                topBar.setPadding(topBar.getPaddingLeft(), insets.top + (int)(8 * getResources().getDisplayMetrics().density), topBar.getPaddingRight(), (int)(12 * getResources().getDisplayMetrics().density));
-            }
-            if (bottomDock != null) {
-                bottomDock.setPadding(bottomDock.getPaddingLeft(), bottomDock.getPaddingTop(), bottomDock.getPaddingRight(), insets.bottom + (int)(12 * getResources().getDisplayMetrics().density));
-            }
-            return androidx.core.view.WindowInsetsCompat.CONSUMED;
-        });
-
-        counterRepo = CounterRepository.getInstance(this);
         wallpaperRepo = WallpaperRepository.getInstance(this);
+        counterRepo = CounterRepository.getInstance(this);
 
-        // Load passed working drafts if available; otherwise load from persistent repositories
-        String configJson = getIntent().getStringExtra(EXTRA_CONFIG_JSON);
-        String counterJson = getIntent().getStringExtra(EXTRA_COUNTER_JSON);
-
-        if (configJson != null) {
+        String cfgJson = getIntent().getStringExtra(EXTRA_CONFIG_JSON);
+        if (cfgJson != null) {
             try {
-                wallpaperConfig = WallpaperConfig.fromJsonObject(new org.json.JSONObject(configJson));
+                wallpaperConfig = WallpaperConfig.fromJsonObject(new JSONObject(cfgJson));
             } catch (Exception ignored) {}
         }
         if (wallpaperConfig == null) {
-            wallpaperConfig = wallpaperRepo.getConfig();
+            wallpaperConfig = wallpaperRepo.getConfigSnapshot();
         }
 
-        if (counterJson != null) {
+        String cntJson = getIntent().getStringExtra(EXTRA_COUNTER_JSON);
+        if (cntJson != null) {
             try {
-                counterWorkingCopy = CounterModel.fromJsonObject(new org.json.JSONObject(counterJson));
+                counterWorkingCopy = CounterModel.fromJsonObject(new JSONObject(cntJson));
             } catch (Exception ignored) {}
         }
         if (counterWorkingCopy == null) {
-            CounterModel original = counterRepo.getActiveWallpaperCounter();
-            if (original == null) {
-                original = counterRepo.getPrimaryOrFirstCounter();
-            }
-            if (original != null) {
-                counterWorkingCopy = CounterModel.fromJsonObject(original.toJsonObject());
-            } else {
-                counterWorkingCopy = new CounterModel("DayDrift Launch", System.currentTimeMillis() + (30L * 24 * 3600 * 1000), "🚀");
-            }
-        }
-        if (counterWorkingCopy != null) {
-            counterWorkingCopy.isVisibleOnWallpaper = true;
+            CounterModel active = counterRepo.getActiveWallpaperCounter();
+            counterWorkingCopy = active != null
+                    ? CounterModel.fromJsonObject(active.toJsonObject())
+                    : new CounterModel("Milestone", System.currentTimeMillis() + (14L * 24 * 3600 * 1000), "🎯");
         }
 
-        videoTextureView = findViewById(R.id.enlargedVideoTextureView);
-        previewView = findViewById(R.id.enlargedPreviewView);
-        sliderScale = findViewById(R.id.sliderScale);
-        sliderRotation = findViewById(R.id.sliderRotation);
-
-        setupVideoIfApplicable();
-
-        if (counterWorkingCopy != null) {
-            sliderScale.setValue(Math.max(0.5f, Math.min(2.5f, counterWorkingCopy.scale)));
-            sliderRotation.setValue(Math.max(-180f, Math.min(180f, counterWorkingCopy.rotation)));
-            previewView.setConfig(wallpaperConfig, counterWorkingCopy);
-        }
-
-        previewView.setOnTransformChangeListener((x, y, scale, rotation) -> {
-            sliderScale.setValue(Math.max(0.5f, Math.min(2.5f, scale)));
-            sliderRotation.setValue(Math.max(-180f, Math.min(180f, rotation)));
-        });
-
-        sliderScale.addOnChangeListener((slider, value, fromUser) -> {
-            if (fromUser && counterWorkingCopy != null) {
-                counterWorkingCopy.scale = value;
-                previewView.invalidate();
-            }
-        });
-
-        sliderRotation.addOnChangeListener((slider, value, fromUser) -> {
-            if (fromUser && counterWorkingCopy != null) {
-                counterWorkingCopy.rotation = value;
-                previewView.invalidate();
-            }
-        });
-
-        findViewById(R.id.btnResetRotation).setOnClickListener(v -> {
-            if (counterWorkingCopy != null) {
-                counterWorkingCopy.rotation = 0.0f;
-                sliderRotation.setValue(0.0f);
-                previewView.invalidate();
-            }
-        });
-
-        findViewById(R.id.btnResetNormal).setOnClickListener(v -> {
-            if (counterWorkingCopy != null) {
-                counterWorkingCopy.xOffset = 0.5f;
-                counterWorkingCopy.yOffset = 0.5f;
-                counterWorkingCopy.scale = 1.0f;
-                counterWorkingCopy.rotation = 0.0f;
-                sliderScale.setValue(1.0f);
-                sliderRotation.setValue(0.0f);
-                previewView.invalidate();
-            }
-        });
-
-        // Close/Back without saving
-        findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+        bindViewsAndInsets();
+        setupPreviewEngine();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                finish();
+                closeCleanly();
             }
-        });
-
-        // Save Alignment Action (ONLY commits when explicitly pressed)
-        findViewById(R.id.btnDone).setOnClickListener(v -> {
-            if (counterWorkingCopy != null) {
-                counterRepo.saveCounter(counterWorkingCopy);
-                setResult(RESULT_OK);
-                Toast.makeText(this, "Wallpaper alignment saved!", Toast.LENGTH_SHORT).show();
-            }
-            finish();
         });
     }
 
-    private void setupVideoIfApplicable() {
-        if (wallpaperConfig == null || !WallpaperConfig.TYPE_VIDEO.equals(wallpaperConfig.backgroundType) || wallpaperConfig.videoUri == null) {
-            videoTextureView.setVisibility(View.GONE);
-            return;
-        }
+    private void bindViewsAndInsets() {
+        View root = findViewById(R.id.rootEnlarged);
+        View topBar = findViewById(R.id.enlargedTopBar);
+        View bottomBar = findViewById(R.id.enlargedBottomBar);
+        final int topBase = topBar.getPaddingTop();
+        final int bottomBaseMargin = ((ViewGroup.MarginLayoutParams) bottomBar.getLayoutParams()).bottomMargin;
 
-        File videoFile = new File(wallpaperConfig.videoUri);
-        if (!videoFile.exists()) {
-            videoTextureView.setVisibility(View.GONE);
-            return;
-        }
-
-        videoTextureView.setVisibility(View.VISIBLE);
-        videoTextureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-            @Override
-            public void onSurfaceTextureAvailable(SurfaceTexture surfaceTexture, int width, int height) {
-                if (videoSurface != null) videoSurface.release();
-                videoSurface = new Surface(surfaceTexture);
-                startVideo(videoFile);
-            }
-
-            @Override
-            public void onSurfaceTextureSizeChanged(SurfaceTexture surfaceTexture, int width, int height) {
-                if (mediaPlayer != null) {
-                    adjustEnlargedAspect(mediaPlayer.getVideoWidth(), mediaPlayer.getVideoHeight());
-                }
-            }
-
-            @Override
-            public boolean onSurfaceTextureDestroyed(SurfaceTexture surfaceTexture) {
-                releaseMediaPlayer();
-                if (videoSurface != null) {
-                    videoSurface.release();
-                    videoSurface = null;
-                }
-                return true;
-            }
-
-            @Override
-            public void onSurfaceTextureUpdated(SurfaceTexture surfaceTexture) {}
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            topBar.setPadding(
+                    topBar.getPaddingLeft() + bars.left,
+                    topBase + bars.top,
+                    topBar.getPaddingRight() + bars.right,
+                    topBar.getPaddingBottom());
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) bottomBar.getLayoutParams();
+            lp.bottomMargin = bottomBaseMargin + bars.bottom;
+            bottomBar.setLayoutParams(lp);
+            return WindowInsetsCompat.CONSUMED;
         });
 
-        if (videoTextureView.isAvailable() && videoSurface == null) {
-            videoSurface = new Surface(videoTextureView.getSurfaceTexture());
-            startVideo(videoFile);
+        enlargedMotionView = findViewById(R.id.enlargedMotionView);
+        enlargedVideoTextureView = findViewById(R.id.enlargedVideoTextureView);
+        enlargedPreviewView = findViewById(R.id.enlargedPreviewView);
+        tvTransformMetrics = findViewById(R.id.tvTransformMetrics);
+
+        findViewById(R.id.btnCloseEnlarged).setOnClickListener(v -> closeCleanly());
+        findViewById(R.id.btnDoneEnlarged).setOnClickListener(v -> {
+            saveTransform();
+            closeCleanly();
+        });
+        findViewById(R.id.btnResetTransform).setOnClickListener(v -> {
+            counterWorkingCopy.xOffset = 0.5f;
+            counterWorkingCopy.yOffset = 0.45f;
+            counterWorkingCopy.scale = 1.0f;
+            counterWorkingCopy.rotation = 0f;
+            enlargedPreviewView.setConfig(wallpaperConfig, counterWorkingCopy);
+            updateMetricsText();
+            saveTransform();
+            Toast.makeText(this, "Placement reset to center", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void setupPreviewEngine() {
+        enlargedPreviewView.setPreviewMode(LiveWallpaperPreviewView.MODE_PHONE_MOCKUP);
+        enlargedPreviewView.setInteractive(true);
+        enlargedPreviewView.setConfig(wallpaperConfig, counterWorkingCopy);
+        updateMetricsText();
+
+        enlargedPreviewView.setOnTransformChangeListener((x, y, scale, rot) -> {
+            counterWorkingCopy.xOffset = x;
+            counterWorkingCopy.yOffset = y;
+            counterWorkingCopy.scale = scale;
+            counterWorkingCopy.rotation = rot;
+            updateMetricsText();
+        });
+
+        String type = wallpaperConfig.backgroundType;
+        if (WallpaperConfig.TYPE_MOTION.equals(type)) {
+            enlargedMotionView.setVisibility(View.VISIBLE);
+            enlargedMotionView.setConfig(wallpaperConfig);
+            enlargedMotionView.setRunning(true);
+        } else if (WallpaperConfig.TYPE_VIDEO.equals(type)) {
+            enlargedVideoTextureView.setVisibility(View.VISIBLE);
+            enlargedVideoTextureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+                @Override
+                public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
+                    videoSurface = new Surface(surface);
+                    startVideo();
+                }
+
+                @Override
+                public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surface, int width, int height) {
+                    applyCenterCrop();
+                }
+
+                @Override
+                public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
+                    releaseVideo();
+                    if (videoSurface != null) {
+                        videoSurface.release();
+                        videoSurface = null;
+                    }
+                    return true;
+                }
+
+                @Override
+                public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {}
+            });
         }
     }
 
-    private void startVideo(File videoFile) {
-        releaseMediaPlayer();
-        if (videoFile == null || !videoFile.exists()) return;
-        if (videoSurface == null || !videoSurface.isValid()) return;
-
+    private void startVideo() {
+        if (videoSurface == null || wallpaperConfig.videoUri == null) return;
+        File f = new File(wallpaperConfig.videoUri);
+        if (!f.exists()) return;
+        releaseVideo();
         try {
             mediaPlayer = new MediaPlayer();
+            mediaPlayer.setDataSource(wallpaperConfig.videoUri);
             mediaPlayer.setSurface(videoSurface);
-            try (FileInputStream fis = new FileInputStream(videoFile)) {
-                mediaPlayer.setDataSource(fis.getFD(), 0, videoFile.length());
-            }
             mediaPlayer.setLooping(true);
             mediaPlayer.setVolume(0f, 0f);
-            mediaPlayer.setOnVideoSizeChangedListener((mp, vw, vh) -> adjustEnlargedAspect(vw, vh));
             mediaPlayer.setOnPreparedListener(mp -> {
+                applyCenterCrop();
+                VideoSanitizer.VideoMetadata meta = VideoSanitizer.probeVideo(wallpaperConfig.videoUri);
+                float fps = RefreshRateHelper.resolveTargetFps(this, wallpaperConfig, meta != null ? meta.fps : 60f);
+                RefreshRateHelper.applySurfaceFrameRate(videoSurface, fps, true);
                 mp.start();
-                adjustEnlargedAspect(mp.getVideoWidth(), mp.getVideoHeight());
-            });
-            mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                releaseMediaPlayer();
-                return true;
             });
             mediaPlayer.prepareAsync();
-        } catch (Exception ignored) {
-            releaseMediaPlayer();
-        }
+        } catch (Exception ignored) {}
     }
 
-    private void adjustEnlargedAspect(int vw, int vh) {
-        if (vw <= 0 || vh <= 0 || videoTextureView == null) return;
-        int w = videoTextureView.getWidth();
-        int h = videoTextureView.getHeight();
-        if (w <= 0 || h <= 0) return;
-        float vAspect = (float) vw / vh;
-        float viewAspect = (float) w / h;
+    private void applyCenterCrop() {
+        if (mediaPlayer == null || enlargedVideoTextureView == null) return;
+        int vw = enlargedVideoTextureView.getWidth();
+        int vh = enlargedVideoTextureView.getHeight();
+        int mw = mediaPlayer.getVideoWidth();
+        int mh = mediaPlayer.getVideoHeight();
+        if (vw <= 0 || vh <= 0 || mw <= 0 || mh <= 0) return;
+
+        float vRatio = (float) vw / (float) vh;
+        float mRatio = (float) mw / (float) mh;
+        float sx = 1f, sy = 1f;
+        if (mRatio > vRatio) sx = mRatio / vRatio;
+        else sy = vRatio / mRatio;
+
         Matrix m = new Matrix();
-        float sx = (vAspect > viewAspect) ? vAspect / viewAspect : 1.0f;
-        float sy = (vAspect > viewAspect) ? 1.0f : viewAspect / vAspect;
-        m.setScale(sx, sy, w / 2.0f, h / 2.0f);
-        videoTextureView.setTransform(m);
+        m.setScale(sx, sy, vw / 2f, vh / 2f);
+        enlargedVideoTextureView.setTransform(m);
     }
 
-    private void releaseMediaPlayer() {
+    private void releaseVideo() {
         if (mediaPlayer != null) {
-            try {
-                if (mediaPlayer.isPlaying()) mediaPlayer.stop();
-                mediaPlayer.reset();
-                mediaPlayer.release();
-            } catch (Exception ignored) {}
+            try { mediaPlayer.stop(); } catch (Exception ignored) {}
+            try { mediaPlayer.reset(); } catch (Exception ignored) {}
+            try { mediaPlayer.release(); } catch (Exception ignored) {}
             mediaPlayer = null;
         }
     }
 
-    @Override
-    protected void onPause() {
-        if (mediaPlayer != null && mediaPlayer.isPlaying()) {
-            try { mediaPlayer.pause(); } catch (Exception ignored) {}
+    private void updateMetricsText() {
+        tvTransformMetrics.setText(String.format(
+                Locale.US,
+                "Pos %.0f%%, %.0f%%  |  %.2fx  |  %.0f°",
+                counterWorkingCopy.xOffset * 100f,
+                counterWorkingCopy.yOffset * 100f,
+                counterWorkingCopy.scale,
+                counterWorkingCopy.rotation));
+    }
+
+    private void saveTransform() {
+        if (counterWorkingCopy != null) {
+            CounterModel existing = counterRepo.getActiveWallpaperCounter();
+            if (existing != null && existing.id.equals(counterWorkingCopy.id)) {
+                counterRepo.saveCounter(counterWorkingCopy);
+            }
         }
-        super.onPause();
+    }
+
+    private void closeCleanly() {
+        saveTransform();
+        finish();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.slide_in_left, R.anim.slide_out_right);
+        } else {
+            applyLegacyCloseTransition();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void applyLegacyCloseTransition() {
+        overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (mediaPlayer != null) {
-            try { mediaPlayer.start(); } catch (Exception ignored) {}
+        if (WallpaperConfig.TYPE_MOTION.equals(wallpaperConfig.backgroundType)) {
+            enlargedMotionView.setRunning(true);
+        } else if (WallpaperConfig.TYPE_VIDEO.equals(wallpaperConfig.backgroundType) && videoSurface != null) {
+            startVideo();
         }
+    }
+
+    @Override
+    protected void onPause() {
+        enlargedMotionView.setRunning(false);
+        releaseVideo();
+        super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        releaseMediaPlayer();
-        if (videoSurface != null) {
-            videoSurface.release();
-            videoSurface = null;
-        }
+        releaseVideo();
         super.onDestroy();
-    }
-
-    @Override
-    public void finish() {
-        super.finish();
-        overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right);
     }
 }

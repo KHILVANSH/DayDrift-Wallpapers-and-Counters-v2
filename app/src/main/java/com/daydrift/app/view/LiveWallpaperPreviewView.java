@@ -6,13 +6,12 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.os.Handler;
-import android.os.Looper;
 import android.util.AttributeSet;
 import android.util.DisplayMetrics;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
+import android.view.ViewParent;
 import com.daydrift.app.model.CounterModel;
 import com.daydrift.app.model.WallpaperConfig;
 
@@ -25,15 +24,10 @@ public class LiveWallpaperPreviewView extends View {
     public static final int MODE_CARD = 1;
 
     private int previewMode = MODE_PHONE_MOCKUP;
-
-    public void setPreviewMode(int mode) {
-        this.previewMode = mode;
-        invalidate();
-    }
-
     private DayDriftWallpaperRenderer renderer;
     private WallpaperConfig wallpaperConfig;
     private CounterModel counterModel;
+    private CounterModel scratchRenderModel;
 
     private final RectF badgeRect = new RectF();
     private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -48,11 +42,9 @@ public class LiveWallpaperPreviewView extends View {
     private float lastTouchX;
     private float lastTouchY;
     private boolean isDragging = false;
-
-    // Rotation tracking
     private double lastAngle = 0;
 
-    // Hardware VSYNC-synced live rendering loop (Runs at native 144Hz / 120Hz / 60Hz display refresh)
+    // VSYNC-synced live rendering loop at native display rate (60/90/120/144Hz)
     private boolean isTickingActive = false;
     private long testAnimStartTime = 0;
     private final Runnable frameCallback = new Runnable() {
@@ -97,9 +89,15 @@ public class LiveWallpaperPreviewView extends View {
         });
     }
 
+    public void setPreviewMode(int mode) {
+        this.previewMode = mode;
+        invalidate();
+    }
+
     public void setConfig(WallpaperConfig wallpaperConfig, CounterModel counterModel) {
         this.wallpaperConfig = wallpaperConfig;
         this.counterModel = counterModel;
+        this.scratchRenderModel = counterModel != null ? CounterModel.fromJsonObject(counterModel.toJsonObject()) : null;
         invalidate();
         checkTickingState();
     }
@@ -181,18 +179,14 @@ public class LiveWallpaperPreviewView extends View {
         }
 
         if (previewMode == MODE_CARD) {
-            // Mode CARD: renders an undistorted horizontal preview card
-            // 1. Draw wallpaper background if present
-            if (wallpaperConfig != null) {
+            if (wallpaperConfig != null && !WallpaperConfig.TYPE_MOTION.equals(wallpaperConfig.backgroundType)) {
                 renderer.renderBackground(canvas, w, h, wallpaperConfig);
             }
-
-            // 2. Render counter centered inside card with uniform scaling (always visible in editor preview)
             if (counterModel != null) {
-                CounterModel cardModel = CounterModel.fromJsonObject(counterModel.toJsonObject());
+                CounterModel cardModel = ensureScratchCopy(counterModel);
                 cardModel.xOffset = 0.5f;
                 cardModel.yOffset = 0.5f;
-                cardModel.isVisibleOnWallpaper = true; // Always visible in editor card preview
+                cardModel.isVisibleOnWallpaper = true;
 
                 float density = getContext().getResources().getDisplayMetrics().density;
                 float heightDp = h / density;
@@ -201,11 +195,9 @@ public class LiveWallpaperPreviewView extends View {
                 } else if (heightDp < 220) {
                     cardModel.scale = Math.min(cardModel.scale, 0.85f);
                 }
-
                 renderer.renderCounter(canvas, w, h, cardModel, currentTime);
             }
         } else {
-            // Mode PHONE_MOCKUP: renders full phone screen scaled UNIFORMLY (zero aspect distortion)
             DisplayMetrics dm = getContext().getResources().getDisplayMetrics();
             int screenW = Math.min(dm.widthPixels, dm.heightPixels);
             int screenH = Math.max(dm.widthPixels, dm.heightPixels);
@@ -220,23 +212,21 @@ public class LiveWallpaperPreviewView extends View {
 
             canvas.save();
             canvas.translate(left, top);
-            canvas.scale(uniformScale, uniformScale); // UNIFORM SCALE ON BOTH X AND Y! ZERO STRETCHING!
+            canvas.scale(uniformScale, uniformScale);
             canvas.clipRect(0, 0, screenW, screenH);
 
-            // 1. Render Background
-            if (wallpaperConfig != null) {
+            // Background (skip if GLMotionTextureView or Video TextureView renders underneath)
+            if (wallpaperConfig != null && !WallpaperConfig.TYPE_MOTION.equals(wallpaperConfig.backgroundType)) {
                 renderer.renderBackground(canvas, screenW, screenH, wallpaperConfig);
             }
 
-            // 2. Render Active Counter ONLY if master toggle is enabled
             boolean showCounter = (wallpaperConfig == null || wallpaperConfig.showCountersOnWallpaper)
                     && counterModel != null && counterModel.isVisibleOnWallpaper;
             if (showCounter) {
-                CounterModel previewModel = CounterModel.fromJsonObject(counterModel.toJsonObject());
+                CounterModel previewModel = ensureScratchCopy(counterModel);
                 previewModel.isVisibleOnWallpaper = true;
                 renderer.renderCounter(canvas, screenW, screenH, previewModel, currentTime);
             } else if (wallpaperConfig != null && !wallpaperConfig.showCountersOnWallpaper) {
-                // When toggled off, counter is hidden! Show subtle indicator pill
                 drawDisabledBadge(canvas, screenW, screenH);
             }
 
@@ -244,13 +234,39 @@ public class LiveWallpaperPreviewView extends View {
         }
     }
 
+    private CounterModel ensureScratchCopy(CounterModel source) {
+        if (scratchRenderModel == null) {
+            scratchRenderModel = new CounterModel(source);
+        }
+        scratchRenderModel.id = source.id;
+        scratchRenderModel.title = source.title;
+        scratchRenderModel.emoji = source.emoji;
+        scratchRenderModel.targetTimestamp = source.targetTimestamp;
+        scratchRenderModel.isCountUp = source.isCountUp;
+        scratchRenderModel.countColor = source.countColor;
+        scratchRenderModel.countGradient = source.countGradient;
+        scratchRenderModel.titleColor = source.titleColor;
+        scratchRenderModel.titleGradient = source.titleGradient;
+        scratchRenderModel.layoutStyle = source.layoutStyle;
+        scratchRenderModel.animationStyle = source.animationStyle;
+        scratchRenderModel.fontFamily = source.fontFamily;
+        scratchRenderModel.xOffset = source.xOffset;
+        scratchRenderModel.yOffset = source.yOffset;
+        scratchRenderModel.scale = source.scale;
+        scratchRenderModel.rotation = source.rotation;
+        scratchRenderModel.showEmoji = source.showEmoji;
+        scratchRenderModel.showTitle = source.showTitle;
+        scratchRenderModel.showTimeTags = source.showTimeTags;
+        return scratchRenderModel;
+    }
+
     private void drawDisabledBadge(Canvas canvas, int width, int height) {
-        String text = "⏸  Counter Paused on Wallpaper (Toggle is OFF)";
-        badgePaint.setTextSize(width * 0.033f);
+        String text = "Counter Overlay Hidden";
+        badgePaint.setTextSize(width * 0.032f);
         badgePaint.getTextBounds(text, 0, text.length(), textBounds);
 
         float textW = badgePaint.measureText(text);
-        float padX = width * 0.04f;
+        float padX = width * 0.045f;
         float padY = height * 0.012f;
         float badgeW = textW + padX * 2;
         float badgeH = (textBounds.height() > 0 ? textBounds.height() : badgePaint.getTextSize()) + padY * 2;
@@ -259,16 +275,16 @@ public class LiveWallpaperPreviewView extends View {
         float badgeY = height * 0.88f;
 
         badgeRect.set(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH);
-        badgeBgPaint.setColor(android.graphics.Color.parseColor("#E60B0E14"));
+        badgeBgPaint.setColor(Color.parseColor("#E610141E"));
         badgeBgPaint.setStyle(Paint.Style.FILL);
         canvas.drawRoundRect(badgeRect, badgeH / 2.0f, badgeH / 2.0f, badgeBgPaint);
 
-        badgeStrokePaint.setColor(android.graphics.Color.parseColor("#475569"));
+        badgeStrokePaint.setColor(Color.parseColor("#334155"));
         badgeStrokePaint.setStyle(Paint.Style.STROKE);
         badgeStrokePaint.setStrokeWidth(2f);
         canvas.drawRoundRect(badgeRect, badgeH / 2.0f, badgeH / 2.0f, badgeStrokePaint);
 
-        badgePaint.setColor(android.graphics.Color.parseColor("#94A3B8"));
+        badgePaint.setColor(Color.parseColor("#CBD5E1"));
         badgePaint.setStyle(Paint.Style.FILL);
         badgePaint.setTextAlign(Paint.Align.CENTER);
         Paint.FontMetrics fm = badgePaint.getFontMetrics();
@@ -280,6 +296,17 @@ public class LiveWallpaperPreviewView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         if (!interactive || counterModel == null) {
             return super.onTouchEvent(event);
+        }
+
+        // Prevent parent ScrollView from stealing vertical drag gestures during placement edits
+        ViewParent parent = getParent();
+        if (parent != null) {
+            int actionMasked = event.getActionMasked();
+            if (actionMasked == MotionEvent.ACTION_DOWN || actionMasked == MotionEvent.ACTION_MOVE) {
+                parent.requestDisallowInterceptTouchEvent(true);
+            } else if (actionMasked == MotionEvent.ACTION_UP || actionMasked == MotionEvent.ACTION_CANCEL) {
+                parent.requestDisallowInterceptTouchEvent(false);
+            }
         }
 
         scaleDetector.onTouchEvent(event);
@@ -328,12 +355,16 @@ public class LiveWallpaperPreviewView extends View {
                     return true;
 
                 case MotionEvent.ACTION_UP:
+                    if (!isDragging) {
+                        performClick();
+                    }
+                    isDragging = false;
+                    return true;
                 case MotionEvent.ACTION_CANCEL:
                     isDragging = false;
                     return true;
             }
         } else if (pointerCount == 2) {
-            // Two-finger twist for rotation
             float x1 = event.getX(0);
             float y1 = event.getY(0);
             float x2 = event.getX(1);
@@ -356,10 +387,14 @@ public class LiveWallpaperPreviewView extends View {
         return super.onTouchEvent(event);
     }
 
+    @Override
+    public boolean performClick() {
+        return super.performClick();
+    }
+
     private void notifyTransform() {
         if (transformListener != null && counterModel != null) {
             transformListener.onTransformChanged(counterModel.xOffset, counterModel.yOffset, counterModel.scale, counterModel.rotation);
         }
     }
 }
-

@@ -20,6 +20,7 @@ import android.opengl.Matrix;
 import android.view.Surface;
 import com.daydrift.app.model.CounterModel;
 import com.daydrift.app.model.WallpaperConfig;
+import com.daydrift.app.util.VideoSanitizer;
 import com.daydrift.app.view.DayDriftWallpaperRenderer;
 
 import java.io.File;
@@ -28,6 +29,12 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
+/**
+ * Unified 120fps OpenGL ES 2.0 Wallpaper Renderer for BOTH:
+ * - Procedural 120fps Motion Shaders (TYPE_MOTION)
+ * - Hardware-decoded Silent Looping Videos (TYPE_VIDEO)
+ * with band-cropped dirty-rect GPU counter compositing.
+ */
 public class VideoWallpaperRenderer {
     private final Context context;
     private final DayDriftWallpaperRenderer counterRenderer;
@@ -43,84 +50,105 @@ public class VideoWallpaperRenderer {
     private boolean isPrepared = false;
     private boolean isPausedRequested = false;
     private int lastPlaybackPosition = 0;
+    private float detectedVideoFps = 60.0f;
 
+    // Band-cropped counter overlay state (cuts CPU->GPU upload bandwidth by 3-4x at 120fps)
     private int overlayTextureId = 0;
     private Bitmap overlayBitmap;
     private Canvas overlayCanvas;
+    private int bandWidth = 0;
+    private int bandHeight = 0;
+    private int bandTopPx = 0;
+    private int lastOverlaySecond = -1;
+    private String lastOverlaySignature = "";
 
     private int videoProgram = 0;
     private int overlayProgram = 0;
+    private int motionProgram = 0;
+    private String loadedMotionScene = null;
+
+    // Cached GL handles
+    private int vPosHandle, vTexHandle, vMvpHandle, vStHandle, vSamplerHandle, vDimHandle;
+    private int oPosHandle, oTexHandle, oSamplerHandle;
+    private int mPosHandle, mTexHandle, mTimeHandle, mResHandle, mPriHandle, mAccHandle, mDimHandle, mParallaxHandle;
 
     private final float[] videoTransformMatrix = new float[16];
     private final float[] mvpMatrix = new float[16];
 
     private FloatBuffer vertexBuffer;
     private FloatBuffer texCoordBuffer;
+    private FloatBuffer overlayVertexBuffer;
     private FloatBuffer overlayTexCoordBuffer;
+    private final float[] overlayVertsScratch = new float[12];
 
     private int surfaceWidth = 1080;
     private int surfaceHeight = 1920;
     private boolean isInitialized = false;
 
+    private float phaseTimeSec = 0f;
+    private long lastPhaseNanos = 0;
+
     private final Object frameLock = new Object();
     private boolean hasNewVideoFrame = false;
 
     private static final String VERTEX_SHADER_VIDEO =
-        "uniform mat4 uMVPMatrix;\n" +
-        "uniform mat4 uSTMatrix;\n" +
-        "attribute vec4 aPosition;\n" +
-        "attribute vec4 aTextureCoord;\n" +
-        "varying vec2 vTextureCoord;\n" +
-        "void main() {\n" +
-        "  gl_Position = uMVPMatrix * aPosition;\n" +
-        "  vTextureCoord = (uSTMatrix * aTextureCoord).xy;\n" +
-        "}\n";
+            "uniform mat4 uMVPMatrix;\n" +
+            "uniform mat4 uSTMatrix;\n" +
+            "attribute vec4 aPosition;\n" +
+            "attribute vec4 aTextureCoord;\n" +
+            "varying vec2 vTextureCoord;\n" +
+            "void main() {\n" +
+            "  gl_Position = uMVPMatrix * aPosition;\n" +
+            "  vTextureCoord = (uSTMatrix * aTextureCoord).xy;\n" +
+            "}\n";
 
     private static final String FRAGMENT_SHADER_VIDEO =
-        "#extension GL_OES_EGL_image_external : require\n" +
-        "precision mediump float;\n" +
-        "varying vec2 vTextureCoord;\n" +
-        "uniform samplerExternalOES sTexture;\n" +
-        "void main() {\n" +
-        "  gl_FragColor = texture2D(sTexture, vTextureCoord);\n" +
-        "}\n";
+            "#extension GL_OES_EGL_image_external : require\n" +
+            "precision mediump float;\n" +
+            "varying vec2 vTextureCoord;\n" +
+            "uniform samplerExternalOES sTexture;\n" +
+            "uniform float uDim;\n" +
+            "void main() {\n" +
+            "  vec4 tex = texture2D(sTexture, vTextureCoord);\n" +
+            "  gl_FragColor = vec4(tex.rgb * (1.0 - clamp(uDim, 0.0, 0.85)), tex.a);\n" +
+            "}\n";
 
     private static final String VERTEX_SHADER_OVERLAY =
-        "attribute vec4 aPosition;\n" +
-        "attribute vec2 aTextureCoord;\n" +
-        "varying vec2 vTextureCoord;\n" +
-        "void main() {\n" +
-        "  gl_Position = aPosition;\n" +
-        "  vTextureCoord = aTextureCoord;\n" +
-        "}\n";
+            "attribute vec4 aPosition;\n" +
+            "attribute vec2 aTextureCoord;\n" +
+            "varying vec2 vTextureCoord;\n" +
+            "void main() {\n" +
+            "  gl_Position = aPosition;\n" +
+            "  vTextureCoord = aTextureCoord;\n" +
+            "}\n";
 
     private static final String FRAGMENT_SHADER_OVERLAY =
-        "precision mediump float;\n" +
-        "varying vec2 vTextureCoord;\n" +
-        "uniform sampler2D sTexture;\n" +
-        "void main() {\n" +
-        "  gl_FragColor = texture2D(sTexture, vTextureCoord);\n" +
-        "}\n";
+            "precision mediump float;\n" +
+            "varying vec2 vTextureCoord;\n" +
+            "uniform sampler2D sTexture;\n" +
+            "void main() {\n" +
+            "  gl_FragColor = texture2D(sTexture, vTextureCoord);\n" +
+            "}\n";
 
     private static final float[] FULLSCREEN_VERTICES = {
-        -1.0f, -1.0f, 0.0f,
-         1.0f, -1.0f, 0.0f,
-        -1.0f,  1.0f, 0.0f,
-         1.0f,  1.0f, 0.0f,
+            -1.0f, -1.0f, 0.0f,
+             1.0f, -1.0f, 0.0f,
+            -1.0f,  1.0f, 0.0f,
+             1.0f,  1.0f, 0.0f,
     };
 
     private static final float[] TEX_COORDS = {
-        0.0f, 0.0f,
-        1.0f, 0.0f,
-        0.0f, 1.0f,
-        1.0f, 1.0f,
+            0.0f, 0.0f,
+            1.0f, 0.0f,
+            0.0f, 1.0f,
+            1.0f, 1.0f,
     };
 
     private static final float[] OVERLAY_TEX_COORDS = {
-        0.0f, 1.0f,
-        1.0f, 1.0f,
-        0.0f, 0.0f,
-        1.0f, 0.0f,
+            0.0f, 1.0f,
+            1.0f, 1.0f,
+            0.0f, 0.0f,
+            1.0f, 0.0f,
     };
 
     public VideoWallpaperRenderer(Context context) {
@@ -138,12 +166,24 @@ public class VideoWallpaperRenderer {
                 .order(ByteOrder.nativeOrder()).asFloatBuffer().put(TEX_COORDS);
         texCoordBuffer.position(0);
 
+        overlayVertexBuffer = ByteBuffer.allocateDirect(FULLSCREEN_VERTICES.length * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer().put(FULLSCREEN_VERTICES);
+        overlayVertexBuffer.position(0);
+
         overlayTexCoordBuffer = ByteBuffer.allocateDirect(OVERLAY_TEX_COORDS.length * 4)
                 .order(ByteOrder.nativeOrder()).asFloatBuffer().put(OVERLAY_TEX_COORDS);
         overlayTexCoordBuffer.position(0);
 
         Matrix.setIdentityM(mvpMatrix, 0);
         Matrix.setIdentityM(videoTransformMatrix, 0);
+    }
+
+    public boolean isInitialized() {
+        return isInitialized;
+    }
+
+    public float getDetectedVideoFps() {
+        return detectedVideoFps;
     }
 
     public boolean initEGL(Surface surface, int width, int height) {
@@ -160,12 +200,13 @@ public class VideoWallpaperRenderer {
         if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return false;
 
         int[] attribList = {
-            EGL14.EGL_RED_SIZE, 8,
-            EGL14.EGL_GREEN_SIZE, 8,
-            EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
-            EGL14.EGL_NONE
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_NONE
         };
 
         EGLConfig[] configs = new EGLConfig[1];
@@ -175,8 +216,8 @@ public class VideoWallpaperRenderer {
         }
 
         int[] contextAttribs = {
-            EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
-            EGL14.EGL_NONE
+                EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
+                EGL14.EGL_NONE
         };
         eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], EGL14.EGL_NO_CONTEXT, contextAttribs, 0);
         if (eglContext == EGL14.EGL_NO_CONTEXT) return false;
@@ -196,38 +237,40 @@ public class VideoWallpaperRenderer {
         if (width <= 0 || height <= 0) return;
         this.surfaceWidth = width;
         this.surfaceHeight = height;
-        if (overlayBitmap != null && !overlayBitmap.isRecycled()) {
-            overlayBitmap.recycle();
-        }
-        overlayBitmap = Bitmap.createBitmap(surfaceWidth, surfaceHeight, Bitmap.Config.ARGB_8888);
-        overlayCanvas = new Canvas(overlayBitmap);
-        if (overlayTextureId != 0) {
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId);
-            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, overlayBitmap, 0);
-        }
-        if (mediaPlayer != null) {
-            int vw = mediaPlayer.getVideoWidth();
-            int vh = mediaPlayer.getVideoHeight();
-            if (vw > 0 && vh > 0) {
-                float videoAspect = (float) vw / (float) vh;
-                float surfaceAspect = (float) surfaceWidth / (float) surfaceHeight;
-                Matrix.setIdentityM(mvpMatrix, 0);
-                if (videoAspect > surfaceAspect) {
-                    float scaleX = videoAspect / surfaceAspect;
-                    Matrix.scaleM(mvpMatrix, 0, scaleX, 1.0f, 1.0f);
-                } else {
-                    float scaleY = surfaceAspect / videoAspect;
-                    Matrix.scaleM(mvpMatrix, 0, 1.0f, scaleY, 1.0f);
-                }
-            }
+        invalidateOverlayCache();
+
+        if (mediaPlayer != null && isPrepared) {
+            updateVideoAspectMatrix(mediaPlayer.getVideoWidth(), mediaPlayer.getVideoHeight());
         }
     }
 
-    private void initGL() {
-        videoProgram = createProgram(VERTEX_SHADER_VIDEO, FRAGMENT_SHADER_VIDEO);
-        overlayProgram = createProgram(VERTEX_SHADER_OVERLAY, FRAGMENT_SHADER_OVERLAY);
+    public void invalidateOverlayCache() {
+        lastOverlaySecond = -1;
+        lastOverlaySignature = "";
+    }
 
-        // Setup external video texture
+    private void initGL() {
+        videoProgram = MotionShaderPrograms.linkProgram(VERTEX_SHADER_VIDEO, FRAGMENT_SHADER_VIDEO);
+        overlayProgram = MotionShaderPrograms.linkProgram(VERTEX_SHADER_OVERLAY, FRAGMENT_SHADER_OVERLAY);
+        loadedMotionScene = null;
+        motionProgram = 0;
+        lastPhaseNanos = 0;
+
+        if (videoProgram != 0) {
+            vPosHandle = GLES20.glGetAttribLocation(videoProgram, "aPosition");
+            vTexHandle = GLES20.glGetAttribLocation(videoProgram, "aTextureCoord");
+            vMvpHandle = GLES20.glGetUniformLocation(videoProgram, "uMVPMatrix");
+            vStHandle = GLES20.glGetUniformLocation(videoProgram, "uSTMatrix");
+            vSamplerHandle = GLES20.glGetUniformLocation(videoProgram, "sTexture");
+            vDimHandle = GLES20.glGetUniformLocation(videoProgram, "uDim");
+        }
+
+        if (overlayProgram != 0) {
+            oPosHandle = GLES20.glGetAttribLocation(overlayProgram, "aPosition");
+            oTexHandle = GLES20.glGetAttribLocation(overlayProgram, "aTextureCoord");
+            oSamplerHandle = GLES20.glGetUniformLocation(overlayProgram, "sTexture");
+        }
+
         int[] textures = new int[2];
         GLES20.glGenTextures(2, textures, 0);
         videoTextureId = textures[0];
@@ -252,15 +295,22 @@ public class VideoWallpaperRenderer {
             }
         });
         videoSurface = new Surface(videoSurfaceTexture);
-
-        // Setup overlay Bitmap & Canvas
-        overlayBitmap = Bitmap.createBitmap(surfaceWidth, surfaceHeight, Bitmap.Config.ARGB_8888);
-        overlayCanvas = new Canvas(overlayBitmap);
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, overlayBitmap, 0);
+        invalidateOverlayCache();
     }
 
-    public void startVideo(String videoPath) {
-        startVideo(videoPath, 0);
+    private void updateVideoAspectMatrix(int vw, int vh) {
+        if (vw > 0 && vh > 0 && surfaceWidth > 0 && surfaceHeight > 0) {
+            float videoAspect = (float) vw / (float) vh;
+            float surfaceAspect = (float) surfaceWidth / (float) surfaceHeight;
+            Matrix.setIdentityM(mvpMatrix, 0);
+            if (videoAspect > surfaceAspect) {
+                float scaleX = videoAspect / surfaceAspect;
+                Matrix.scaleM(mvpMatrix, 0, scaleX, 1.0f, 1.0f);
+            } else {
+                float scaleY = surfaceAspect / videoAspect;
+                Matrix.scaleM(mvpMatrix, 0, 1.0f, scaleY, 1.0f);
+            }
+        }
     }
 
     public void startVideo(String videoPath, int startPosition) {
@@ -271,6 +321,7 @@ public class VideoWallpaperRenderer {
         releaseMediaPlayer();
         isPrepared = false;
         isPausedRequested = false;
+        detectedVideoFps = VideoSanitizer.probeVideo(videoPath).fps;
 
         try {
             mediaPlayer = new MediaPlayer();
@@ -281,55 +332,24 @@ public class VideoWallpaperRenderer {
                 mediaPlayer.setDataSource(fis.getFD(), 0, f.length());
             }
             mediaPlayer.setLooping(true);
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-                AudioAttributes audioAttributes = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                        .build();
-                mediaPlayer.setAudioAttributes(audioAttributes);
-            }
+            AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build();
+            mediaPlayer.setAudioAttributes(audioAttributes);
             mediaPlayer.setVolume(0f, 0f);
-            mediaPlayer.setOnVideoSizeChangedListener((mp, vw, vh) -> {
-                if (vw > 0 && vh > 0 && surfaceWidth > 0 && surfaceHeight > 0) {
-                    float videoAspect = (float) vw / (float) vh;
-                    float surfaceAspect = (float) surfaceWidth / (float) surfaceHeight;
-                    Matrix.setIdentityM(mvpMatrix, 0);
-                    if (videoAspect > surfaceAspect) {
-                        float scaleX = videoAspect / surfaceAspect;
-                        Matrix.scaleM(mvpMatrix, 0, scaleX, 1.0f, 1.0f);
-                    } else {
-                        float scaleY = surfaceAspect / videoAspect;
-                        Matrix.scaleM(mvpMatrix, 0, 1.0f, scaleY, 1.0f);
-                    }
-                }
-            });
+            mediaPlayer.setOnVideoSizeChangedListener((mp, vw, vh) -> updateVideoAspectMatrix(vw, vh));
             mediaPlayer.setOnPreparedListener(mp -> {
                 isPrepared = true;
-                int vw = mp.getVideoWidth();
-                int vh = mp.getVideoHeight();
-                if (vw > 0 && vh > 0 && surfaceWidth > 0 && surfaceHeight > 0) {
-                    float videoAspect = (float) vw / (float) vh;
-                    float surfaceAspect = (float) surfaceWidth / (float) surfaceHeight;
-                    Matrix.setIdentityM(mvpMatrix, 0);
-                    if (videoAspect > surfaceAspect) {
-                        float scaleX = videoAspect / surfaceAspect;
-                        Matrix.scaleM(mvpMatrix, 0, scaleX, 1.0f, 1.0f);
-                    } else {
-                        float scaleY = surfaceAspect / videoAspect;
-                        Matrix.scaleM(mvpMatrix, 0, 1.0f, scaleY, 1.0f);
-                    }
-                }
+                updateVideoAspectMatrix(mp.getVideoWidth(), mp.getVideoHeight());
                 if (startPosition > 0) {
                     try { mp.seekTo(startPosition); } catch (Exception ignored) {}
                 }
                 if (!isPausedRequested) {
-                    try {
-                        mp.start();
-                    } catch (Exception ignored) {}
+                    try { mp.start(); } catch (Exception ignored) {}
                 }
             });
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                android.util.Log.e("DayDrift", "VideoWallpaperRenderer MediaPlayer error: " + what + ", " + extra);
                 if (what != -38) {
                     releaseMediaPlayer();
                 }
@@ -337,15 +357,75 @@ public class VideoWallpaperRenderer {
             });
             mediaPlayer.prepareAsync();
         } catch (Exception e) {
-            android.util.Log.e("DayDrift", "VideoWallpaperRenderer startVideo failed", e);
             releaseMediaPlayer();
         }
     }
 
-    public void render(WallpaperConfig config, CounterModel counter, long currentTime) {
+    public void renderMotion(WallpaperConfig config, CounterModel counter, long currentTimeMs, long frameTimeNanos, float parallaxX) {
         if (!isInitialized || eglDisplay == EGL14.EGL_NO_DISPLAY || eglSurface == EGL14.EGL_NO_SURFACE) return;
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) return;
 
-        EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext);
+        if (lastPhaseNanos == 0) lastPhaseNanos = frameTimeNanos;
+        float dt = Math.min(0.1f, Math.max(0.0001f, (frameTimeNanos - lastPhaseNanos) / 1_000_000_000.0f));
+        lastPhaseNanos = frameTimeNanos;
+        float speed = config != null ? Math.max(0.1f, config.motionSpeed) : 1.0f;
+        phaseTimeSec = (phaseTimeSec + dt * speed) % 6283.185f;
+
+        String scene = (config != null && config.motionScene != null) ? config.motionScene : WallpaperConfig.SCENE_AURORA;
+        if (!scene.equals(loadedMotionScene) || motionProgram == 0) {
+            if (motionProgram != 0) GLES20.glDeleteProgram(motionProgram);
+            motionProgram = MotionShaderPrograms.linkProgram(
+                    MotionShaderPrograms.VERTEX_SHADER,
+                    MotionShaderPrograms.getFragmentShaderForScene(scene));
+            if (motionProgram != 0) {
+                mPosHandle = GLES20.glGetAttribLocation(motionProgram, "aPosition");
+                mTexHandle = GLES20.glGetAttribLocation(motionProgram, "aTexCoord");
+                mTimeHandle = GLES20.glGetUniformLocation(motionProgram, "uTime");
+                mResHandle = GLES20.glGetUniformLocation(motionProgram, "uResolution");
+                mPriHandle = GLES20.glGetUniformLocation(motionProgram, "uPrimary");
+                mAccHandle = GLES20.glGetUniformLocation(motionProgram, "uAccent");
+                mDimHandle = GLES20.glGetUniformLocation(motionProgram, "uDim");
+                mParallaxHandle = GLES20.glGetUniformLocation(motionProgram, "uParallax");
+            }
+            loadedMotionScene = scene;
+        }
+
+        GLES20.glViewport(0, 0, surfaceWidth, surfaceHeight);
+        if (motionProgram != 0) {
+            GLES20.glUseProgram(motionProgram);
+            int pri = config != null ? config.motionPrimaryColor : Color.parseColor("#22D3A6");
+            int acc = config != null ? config.motionAccentColor : Color.parseColor("#6366F1");
+            float dim = config != null ? (config.dimPercent / 100.0f) : 0f;
+            float par = (config != null && config.enableParallax) ? parallaxX : 0.5f;
+
+            GLES20.glUniform1f(mTimeHandle, phaseTimeSec);
+            GLES20.glUniform2f(mResHandle, (float) surfaceWidth, (float) surfaceHeight);
+            GLES20.glUniform3f(mPriHandle, Color.red(pri) / 255f, Color.green(pri) / 255f, Color.blue(pri) / 255f);
+            GLES20.glUniform3f(mAccHandle, Color.red(acc) / 255f, Color.green(acc) / 255f, Color.blue(acc) / 255f);
+            GLES20.glUniform1f(mDimHandle, dim);
+            GLES20.glUniform1f(mParallaxHandle, par);
+
+            vertexBuffer.position(0);
+            GLES20.glEnableVertexAttribArray(mPosHandle);
+            GLES20.glVertexAttribPointer(mPosHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer);
+
+            texCoordBuffer.position(0);
+            GLES20.glEnableVertexAttribArray(mTexHandle);
+            GLES20.glVertexAttribPointer(mTexHandle, 2, GLES20.GL_FLOAT, false, 8, texCoordBuffer);
+
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+
+            GLES20.glDisableVertexAttribArray(mPosHandle);
+            GLES20.glDisableVertexAttribArray(mTexHandle);
+        }
+
+        drawCounterOverlay(config, counter, currentTimeMs);
+        EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+    }
+
+    public void renderVideo(WallpaperConfig config, CounterModel counter, long currentTimeMs) {
+        if (!isInitialized || eglDisplay == EGL14.EGL_NO_DISPLAY || eglSurface == EGL14.EGL_NO_SURFACE) return;
+        if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) return;
 
         boolean hasFrame;
         synchronized (frameLock) {
@@ -364,68 +444,130 @@ public class VideoWallpaperRenderer {
         GLES20.glClearColor(0f, 0f, 0f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
 
-        // 1. Draw Video Quad
-        GLES20.glUseProgram(videoProgram);
-        int posHandle = GLES20.glGetAttribLocation(videoProgram, "aPosition");
-        int texCoordHandle = GLES20.glGetAttribLocation(videoProgram, "aTextureCoord");
-        int mvpHandle = GLES20.glGetUniformLocation(videoProgram, "uMVPMatrix");
-        int stHandle = GLES20.glGetUniformLocation(videoProgram, "uSTMatrix");
-        int vSamplerHandle = GLES20.glGetUniformLocation(videoProgram, "sTexture");
+        if (videoProgram != 0) {
+            GLES20.glUseProgram(videoProgram);
 
-        GLES20.glEnableVertexAttribArray(posHandle);
-        GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer);
+            vertexBuffer.position(0);
+            GLES20.glEnableVertexAttribArray(vPosHandle);
+            GLES20.glVertexAttribPointer(vPosHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer);
 
-        GLES20.glEnableVertexAttribArray(texCoordHandle);
-        GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 8, texCoordBuffer);
+            texCoordBuffer.position(0);
+            GLES20.glEnableVertexAttribArray(vTexHandle);
+            GLES20.glVertexAttribPointer(vTexHandle, 2, GLES20.GL_FLOAT, false, 8, texCoordBuffer);
 
-        GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvpMatrix, 0);
-        GLES20.glUniformMatrix4fv(stHandle, 1, false, videoTransformMatrix, 0);
-        if (vSamplerHandle >= 0) {
-            GLES20.glUniform1i(vSamplerHandle, 0);
-        }
-
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTextureId);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-
-        GLES20.glDisableVertexAttribArray(posHandle);
-        GLES20.glDisableVertexAttribArray(texCoordHandle);
-
-        // 2. Draw Live Countdown Overlay
-        boolean showCounter = (config == null || config.showCountersOnWallpaper) && counter != null && counter.isVisibleOnWallpaper;
-        if (showCounter && overlayCanvas != null && overlayBitmap != null) {
-            overlayCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
-            counterRenderer.renderCounter(overlayCanvas, surfaceWidth, surfaceHeight, counter, currentTime);
-
-            GLES20.glEnable(GLES20.GL_BLEND);
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
-
-            GLES20.glUseProgram(overlayProgram);
-            int oPosHandle = GLES20.glGetAttribLocation(overlayProgram, "aPosition");
-            int oTexHandle = GLES20.glGetAttribLocation(overlayProgram, "aTextureCoord");
-            int oSamplerHandle = GLES20.glGetUniformLocation(overlayProgram, "sTexture");
-
-            GLES20.glEnableVertexAttribArray(oPosHandle);
-            GLES20.glVertexAttribPointer(oPosHandle, 3, GLES20.GL_FLOAT, false, 12, vertexBuffer);
-
-            GLES20.glEnableVertexAttribArray(oTexHandle);
-            GLES20.glVertexAttribPointer(oTexHandle, 2, GLES20.GL_FLOAT, false, 8, overlayTexCoordBuffer);
-
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId);
-            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, overlayBitmap);
-            if (oSamplerHandle >= 0) {
-                GLES20.glUniform1i(oSamplerHandle, 1);
+            GLES20.glUniformMatrix4fv(vMvpHandle, 1, false, mvpMatrix, 0);
+            GLES20.glUniformMatrix4fv(vStHandle, 1, false, videoTransformMatrix, 0);
+            if (vDimHandle >= 0) {
+                GLES20.glUniform1f(vDimHandle, config != null ? (config.dimPercent / 100.0f) : 0f);
+            }
+            if (vSamplerHandle >= 0) {
+                GLES20.glUniform1i(vSamplerHandle, 0);
             }
 
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, videoTextureId);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
 
-            GLES20.glDisableVertexAttribArray(oPosHandle);
-            GLES20.glDisableVertexAttribArray(oTexHandle);
-            GLES20.glDisable(GLES20.GL_BLEND);
+            GLES20.glDisableVertexAttribArray(vPosHandle);
+            GLES20.glDisableVertexAttribArray(vTexHandle);
         }
 
+        drawCounterOverlay(config, counter, currentTimeMs);
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+    }
+
+    private void drawCounterOverlay(WallpaperConfig config, CounterModel counter, long currentTimeMs) {
+        boolean showCounter = (config == null || config.showCountersOnWallpaper) && counter != null && counter.isVisibleOnWallpaper;
+        if (!showCounter || overlayProgram == 0) return;
+
+        float density = context.getResources().getDisplayMetrics().scaledDensity;
+        float cy = surfaceHeight * counter.yOffset;
+        float counterScale = Math.max(0.4f, counter.scale);
+        int halfBand = Math.round(240f * density * Math.max(1.0f, counterScale));
+        int desiredTop = Math.max(0, Math.round(cy - halfBand));
+        int desiredBottom = Math.min(surfaceHeight, Math.round(cy + halfBand));
+        int desiredH = Math.max(120, desiredBottom - desiredTop);
+
+        boolean allocatedNew = false;
+        if (overlayBitmap == null || overlayBitmap.isRecycled() || bandWidth != surfaceWidth || Math.abs(bandHeight - desiredH) > 48 || bandTopPx != desiredTop) {
+            if (overlayBitmap != null && !overlayBitmap.isRecycled()) {
+                overlayBitmap.recycle();
+            }
+            bandWidth = surfaceWidth;
+            bandHeight = desiredH;
+            bandTopPx = desiredTop;
+            overlayBitmap = Bitmap.createBitmap(bandWidth, bandHeight, Bitmap.Config.ARGB_8888);
+            overlayCanvas = new Canvas(overlayBitmap);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId);
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, overlayBitmap, 0);
+            allocatedNew = true;
+            updateOverlayQuadBuffer(desiredTop, desiredTop + bandHeight);
+        }
+
+        // Only re-rasterize & re-upload counter bitmap during active digit roll transitions or on second tick
+        boolean effectiveCountUp = counter.isCountUp || (currentTimeMs >= counter.targetTimestamp);
+        long rem = effectiveCountUp ? Math.max(0, currentTimeMs - counter.targetTimestamp) : (counter.targetTimestamp - currentTimeMs);
+        long ms = rem % 1000L;
+        long elapsedInSec = effectiveCountUp ? ms : (1000L - ms);
+        int curSec = (int) (rem / 1000L);
+        String sig = counter.id + "_" + counter.layoutStyle + "_" + counter.animationStyle + "_" + counter.title + "_" + counter.xOffset + "_" + counter.yOffset + "_" + counter.scale + "_" + counter.rotation + "_" + counter.fontFamily + "_" + counter.countColor;
+
+        boolean animating = (elapsedInSec < 440L && !CounterModel.ANIM_NONE.equals(counter.animationStyle))
+                || CounterModel.STYLE_SPEEDO_GAUGE.equals(counter.layoutStyle)
+                || CounterModel.STYLE_ARC_DIAL.equals(counter.layoutStyle);
+
+        boolean needsUpload = allocatedNew || animating || (curSec != lastOverlaySecond) || !sig.equals(lastOverlaySignature);
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId);
+
+        if (needsUpload && overlayCanvas != null) {
+            overlayCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+            overlayCanvas.save();
+            overlayCanvas.translate(0, -bandTopPx);
+            counterRenderer.renderCounter(overlayCanvas, surfaceWidth, surfaceHeight, counter, currentTimeMs);
+            overlayCanvas.restore();
+            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, overlayBitmap);
+            lastOverlaySecond = curSec;
+            lastOverlaySignature = sig;
+        }
+
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+
+        GLES20.glUseProgram(overlayProgram);
+        overlayVertexBuffer.position(0);
+        GLES20.glEnableVertexAttribArray(oPosHandle);
+        GLES20.glVertexAttribPointer(oPosHandle, 3, GLES20.GL_FLOAT, false, 12, overlayVertexBuffer);
+
+        overlayTexCoordBuffer.position(0);
+        GLES20.glEnableVertexAttribArray(oTexHandle);
+        GLES20.glVertexAttribPointer(oTexHandle, 2, GLES20.GL_FLOAT, false, 8, overlayTexCoordBuffer);
+
+        if (oSamplerHandle >= 0) {
+            GLES20.glUniform1i(oSamplerHandle, 1);
+        }
+
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+
+        GLES20.glDisableVertexAttribArray(oPosHandle);
+        GLES20.glDisableVertexAttribArray(oTexHandle);
+        GLES20.glDisable(GLES20.GL_BLEND);
+    }
+
+    private void updateOverlayQuadBuffer(int topPx, int bottomPx) {
+        // Screen Y=0 is NDC +1.0, Y=surfaceHeight is NDC -1.0
+        float ndcTop = 1.0f - (2.0f * topPx / (float) surfaceHeight);
+        float ndcBottom = 1.0f - (2.0f * bottomPx / (float) surfaceHeight);
+
+        overlayVertsScratch[0] = -1.0f; overlayVertsScratch[1] = ndcBottom; overlayVertsScratch[2] = 0.0f;
+        overlayVertsScratch[3] =  1.0f; overlayVertsScratch[4] = ndcBottom; overlayVertsScratch[5] = 0.0f;
+        overlayVertsScratch[6] = -1.0f; overlayVertsScratch[7] = ndcTop;    overlayVertsScratch[8] = 0.0f;
+        overlayVertsScratch[9] =  1.0f; overlayVertsScratch[10] = ndcTop;   overlayVertsScratch[11] = 0.0f;
+
+        overlayVertexBuffer.clear();
+        overlayVertexBuffer.put(overlayVertsScratch);
+        overlayVertexBuffer.position(0);
     }
 
     public void setPaused(boolean paused) {
@@ -479,13 +621,14 @@ public class VideoWallpaperRenderer {
     public void releaseEGL() {
         releaseMediaPlayer();
         isInitialized = false;
+        loadedMotionScene = null;
 
         if (videoSurface != null) {
-            videoSurface.release();
+            try { videoSurface.release(); } catch (Exception ignored) {}
             videoSurface = null;
         }
         if (videoSurfaceTexture != null) {
-            videoSurfaceTexture.release();
+            try { videoSurfaceTexture.release(); } catch (Exception ignored) {}
             videoSurfaceTexture = null;
         }
 
@@ -497,6 +640,9 @@ public class VideoWallpaperRenderer {
 
         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
             EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+            if (videoProgram != 0) { GLES20.glDeleteProgram(videoProgram); videoProgram = 0; }
+            if (overlayProgram != 0) { GLES20.glDeleteProgram(overlayProgram); overlayProgram = 0; }
+            if (motionProgram != 0) { GLES20.glDeleteProgram(motionProgram); motionProgram = 0; }
             if (eglSurface != EGL14.EGL_NO_SURFACE) {
                 EGL14.eglDestroySurface(eglDisplay, eglSurface);
                 eglSurface = EGL14.EGL_NO_SURFACE;
@@ -508,41 +654,5 @@ public class VideoWallpaperRenderer {
             EGL14.eglTerminate(eglDisplay);
             eglDisplay = EGL14.EGL_NO_DISPLAY;
         }
-    }
-
-    private static int createProgram(String vertexSource, String fragmentSource) {
-        int vertexShader = loadShader(GLES20.GL_VERTEX_SHADER, vertexSource);
-        if (vertexShader == 0) return 0;
-        int pixelShader = loadShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource);
-        if (pixelShader == 0) return 0;
-
-        int program = GLES20.glCreateProgram();
-        if (program != 0) {
-            GLES20.glAttachShader(program, vertexShader);
-            GLES20.glAttachShader(program, pixelShader);
-            GLES20.glLinkProgram(program);
-            int[] linkStatus = new int[1];
-            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0);
-            if (linkStatus[0] != GLES20.GL_TRUE) {
-                GLES20.glDeleteProgram(program);
-                program = 0;
-            }
-        }
-        return program;
-    }
-
-    private static int loadShader(int shaderType, String source) {
-        int shader = GLES20.glCreateShader(shaderType);
-        if (shader != 0) {
-            GLES20.glShaderSource(shader, source);
-            GLES20.glCompileShader(shader);
-            int[] compiled = new int[1];
-            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, compiled, 0);
-            if (compiled[0] == 0) {
-                GLES20.glDeleteShader(shader);
-                shader = 0;
-            }
-        }
-        return shader;
     }
 }

@@ -27,19 +27,50 @@ public class DayDriftWallpaperRenderer {
     private final Paint emojiPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shapePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint darkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF rectF = new RectF();
     private final RectF cardRect = new RectF();
+    private final RectF chipRect = new RectF();
+    private final RectF unitBoundsRect = new RectF();
+    private final Path tempPath = new Path();
+    private float[] slotWidthsBuf = new float[64];
+
     private final Rect srcRect = new Rect();
     private final Rect dstRect = new Rect();
     private final Rect textBounds = new Rect();
 
     private Bitmap cachedBitmap = null;
-    private String cachedBitmapPath = null;
+    private String cachedBitmapKey = null;
+    private float parallaxOffset = 0.5f;
 
     public DayDriftWallpaperRenderer(Context context) {
         this.context = context.getApplicationContext();
         strokePaint.setStyle(Paint.Style.STROKE);
+    }
+
+    public void setParallaxOffset(float parallaxOffset) {
+        this.parallaxOffset = parallaxOffset;
+    }
+
+    public static boolean needsContinuousAnimation(CounterModel counter, long currentTime) {
+        if (counter == null || !counter.isVisibleOnWallpaper) return false;
+        String style = counter.layoutStyle != null ? counter.layoutStyle : CounterModel.STYLE_CLASSIC;
+        if (CounterModel.STYLE_SPEEDO_GAUGE.equals(style)
+                || CounterModel.STYLE_ARC_DIAL.equals(style)
+                || CounterModel.STYLE_RING.equals(style)) {
+            return true;
+        }
+        if (CounterModel.ANIM_NONE.equals(counter.animationStyle)) {
+            return false;
+        }
+        boolean effectiveCountUp = counter.isCountUp || (currentTime >= counter.targetTimestamp);
+        long remainingMillis = effectiveCountUp
+                ? Math.max(0, currentTime - counter.targetTimestamp)
+                : (counter.targetTimestamp - currentTime);
+        long ms = remainingMillis % 1000L;
+        long elapsedSinceTick = effectiveCountUp ? ms : (1000L - ms);
+        return elapsedSinceTick < 440L;
     }
 
     public void render(Canvas canvas, int width, int height, WallpaperConfig wallpaperConfig, CounterModel counter,
@@ -47,12 +78,10 @@ public class DayDriftWallpaperRenderer {
         if (canvas == null || width <= 0 || height <= 0)
             return;
 
-        // 1. Draw Background (only if wallpaperConfig is provided)
         if (wallpaperConfig != null) {
             renderBackground(canvas, width, height, wallpaperConfig);
         }
 
-        // 2. Draw Active Counter Overlay
         boolean showCounters = wallpaperConfig == null || wallpaperConfig.showCountersOnWallpaper;
         if (showCounters && counter != null && counter.isVisibleOnWallpaper) {
             renderCounter(canvas, width, height, counter, currentTime);
@@ -66,17 +95,24 @@ public class DayDriftWallpaperRenderer {
 
         String type = config.backgroundType != null ? config.backgroundType : WallpaperConfig.TYPE_SOLID;
 
-        if (WallpaperConfig.TYPE_SOLID.equals(type)) {
+        if (WallpaperConfig.TYPE_MOTION.equals(type)) {
+            // Static canvas fallback representation of the configured 120fps motion shader colors
+            GradientConfig fallback = new GradientConfig(true, GradientConfig.TYPE_RADIAL, 135,
+                    config.motionPrimaryColor, Color.parseColor("#080A0F"));
+            bgPaint.setShader(fallback.createShaderForBounds(0, 0, width, height));
+            canvas.drawRect(0, 0, width, height, bgPaint);
+            bgPaint.setShader(null);
+        } else if (WallpaperConfig.TYPE_SOLID.equals(type)) {
             canvas.drawColor(config.solidColor);
         } else if (WallpaperConfig.TYPE_GRADIENT.equals(type)) {
             GradientConfig grad = config.gradientConfig != null ? config.gradientConfig
-                    : new GradientConfig(true, GradientConfig.TYPE_LINEAR, 135, Color.parseColor("#0B0E14"),
-                            Color.parseColor("#1E293B"));
+                    : new GradientConfig(true, GradientConfig.TYPE_LINEAR, 135, Color.parseColor("#080A0F"),
+                            Color.parseColor("#182238"));
             bgPaint.setShader(grad.createShaderForBounds(0, 0, width, height));
             canvas.drawRect(0, 0, width, height, bgPaint);
             bgPaint.setShader(null);
         } else if (WallpaperConfig.TYPE_IMAGE.equals(type)) {
-            Bitmap bmp = getBitmap(config.imageUri, width, height);
+            Bitmap bmp = getBitmap(config.imageUri, width, height, config.blurRadius);
             if (bmp != null && !bmp.isRecycled()) {
                 float bmpW = bmp.getWidth();
                 float bmpH = bmp.getHeight();
@@ -85,39 +121,38 @@ public class DayDriftWallpaperRenderer {
 
                 int srcLeft = 0, srcTop = 0, srcRight = (int) bmpW, srcBottom = (int) bmpH;
                 if (bmpRatio > viewRatio) {
-                    // Bitmap is wider than canvas -> crop left and right
                     int cropW = (int) (bmpH * viewRatio);
-                    srcLeft = Math.max(0, (int) ((bmpW - cropW) / 2f));
+                    int slack = Math.max(0, (int) bmpW - cropW);
+                    float shift = config.enableParallax ? Math.max(0f, Math.min(1f, parallaxOffset)) : 0.5f;
+                    srcLeft = Math.round(slack * shift);
                     srcRight = Math.min((int) bmpW, srcLeft + cropW);
                 } else {
-                    // Bitmap is taller than canvas -> crop top and bottom
                     int cropH = (int) (bmpW / viewRatio);
                     srcTop = Math.max(0, (int) ((bmpH - cropH) / 2f));
                     srcBottom = Math.min((int) bmpH, srcTop + cropH);
                 }
                 srcRect.set(srcLeft, srcTop, srcRight, srcBottom);
                 dstRect.set(0, 0, width, height);
+                bgPaint.setFilterBitmap(true);
                 canvas.drawBitmap(bmp, srcRect, dstRect, bgPaint);
             } else {
-                canvas.drawColor(Color.parseColor("#0B0E14"));
+                canvas.drawColor(Color.parseColor("#080A0F"));
             }
         } else if (WallpaperConfig.TYPE_VIDEO.equals(type)) {
-            // For video backgrounds, the video frames are rendered directly by TextureView
-            // or OpenGL ES underneath this overlay. Do NOT draw anything here to maintain
-            // transparency.
+            // Video frames are rendered directly by TextureView or OpenGL ES underneath.
         }
 
-        // Apply background dimming if requested
         if (config.dimPercent > 0) {
             int alpha = (int) (255 * (Math.min(config.dimPercent, 85) / 100.0f));
             canvas.drawColor(Color.argb(alpha, 0, 0, 0));
         }
     }
 
-    private Bitmap getBitmap(String path, int reqW, int reqH) {
+    private Bitmap getBitmap(String path, int reqW, int reqH, int blurRadius) {
         if (path == null)
             return null;
-        if (path.equals(cachedBitmapPath) && cachedBitmap != null && !cachedBitmap.isRecycled()) {
+        String cacheKey = path + "|blur=" + blurRadius;
+        if (cacheKey.equals(cachedBitmapKey) && cachedBitmap != null && !cachedBitmap.isRecycled()) {
             return cachedBitmap;
         }
 
@@ -142,11 +177,18 @@ public class DayDriftWallpaperRenderer {
             opts.inJustDecodeBounds = false;
             opts.inSampleSize = Math.max(1, inSampleSize);
             Bitmap loaded = BitmapFactory.decodeFile(path, opts);
+            if (loaded != null && blurRadius > 0) {
+                Bitmap blurred = com.daydrift.app.util.BlurUtils.blurBitmap(loaded, blurRadius);
+                if (blurred != loaded) {
+                    loaded.recycle();
+                }
+                loaded = blurred;
+            }
             if (cachedBitmap != null && cachedBitmap != loaded) {
                 cachedBitmap.recycle();
             }
             cachedBitmap = loaded;
-            cachedBitmapPath = path;
+            cachedBitmapKey = cacheKey;
             return loaded;
         } catch (Exception e) {
             return null;
@@ -267,7 +309,7 @@ public class DayDriftWallpaperRenderer {
                 break;
             case CounterModel.STYLE_MINIMAL:
                 renderMinimal(canvas, counter, days, prevDays, hours, prevHours, minutes, prevMinutes, seconds,
-                        prevSeconds, rawProgress, isFinished);
+                        prevSeconds, rawProgress, effectiveCountUp, isFinished);
                 break;
             case CounterModel.STYLE_RING:
                 renderRing(canvas, counter, days, hours, minutes, seconds, remainingMillis, effectiveCountUp, isFinished);
@@ -302,7 +344,7 @@ public class DayDriftWallpaperRenderer {
                 break;
             case CounterModel.STYLE_CYBER_HUD:
                 renderCyberHud(canvas, counter, days, prevDays, hours, prevHours, minutes, prevMinutes, seconds,
-                        prevSeconds, rawProgress, isFinished);
+                        prevSeconds, rawProgress, effectiveCountUp, isFinished);
                 break;
             case CounterModel.STYLE_FLOAT_TAG:
                 renderFloatTag(canvas, counter, days, prevDays, hours, prevHours, minutes, prevMinutes, seconds,
@@ -393,7 +435,7 @@ public class DayDriftWallpaperRenderer {
     }
 
     private void renderMinimal(Canvas canvas, CounterModel counter, long d, long prevD, long h, long prevH, long m,
-            long prevM, long s, long prevS, float rawProgress, boolean done) {
+            long prevM, long s, long prevS, float rawProgress, boolean isCountUp, boolean done) {
         boolean hasEmoji = counter.showEmoji && counter.emoji != null && !counter.emoji.trim().isEmpty();
         boolean hasTitle = counter.showTitle && counter.title != null && !counter.title.trim().isEmpty();
 
@@ -427,7 +469,7 @@ public class DayDriftWallpaperRenderer {
             drawRollingDigits(canvas, counter, dStr, prevDStr, 0, countY, countPaint, counter.countGradient,
                     rawProgress, spToPx(26));
             tagPaint.setTextSize(spToPx(14));
-            canvas.drawText(counter.isCountUp ? "DAYS ELAPSED" : "DAYS REMAINING", 0, countY + spToPx(24), tagPaint);
+            canvas.drawText(isCountUp ? "DAYS ELAPSED" : "DAYS REMAINING", 0, countY + spToPx(24), tagPaint);
         }
     }
 
@@ -876,7 +918,7 @@ public class DayDriftWallpaperRenderer {
     }
 
     private void renderCyberHud(Canvas canvas, CounterModel counter, long d, long prevD, long h, long prevH, long m,
-            long prevM, long s, long prevS, float rawProgress, boolean done) {
+            long prevM, long s, long prevS, float rawProgress, boolean isCountUp, boolean done) {
         boolean hasEmoji = counter.showEmoji && counter.emoji != null && !counter.emoji.trim().isEmpty();
         boolean hasTitle = counter.showTitle && counter.title != null && !counter.title.trim().isEmpty();
 
@@ -926,11 +968,8 @@ public class DayDriftWallpaperRenderer {
             drawShaderText(canvas, "[ MISSION ACCOMPLISHED ]", 0, numY, countPaint, counter.countGradient);
         } else {
             String dStr = String.format(Locale.getDefault(), "%02d", d);
-            String prevDStr = String.format(Locale.getDefault(), "%02d", prevD);
             String hStr = String.format(Locale.getDefault(), "%02d", h);
-            String prevHStr = String.format(Locale.getDefault(), "%02d", prevH);
             String mStr = String.format(Locale.getDefault(), "%02d", m);
-            String prevMStr = String.format(Locale.getDefault(), "%02d", prevM);
             String sStr = String.format(Locale.getDefault(), "%02d", s);
             String prevSStr = String.format(Locale.getDefault(), "%02d", prevS);
 
@@ -949,7 +988,8 @@ public class DayDriftWallpaperRenderer {
 
         // Subtitle status
         tagPaint.setTextSize(spToPx(10));
-        canvas.drawText("[ T-MINUS ]  •  TELEMETRY SYNCED", 0, hudH / 2 - spToPx(16), tagPaint);
+        canvas.drawText(isCountUp ? "[ ELAPSED ]  •  TELEMETRY SYNCED" : "[ T-MINUS ]  •  TELEMETRY SYNCED",
+                0, hudH / 2 - spToPx(16), tagPaint);
     }
 
     private void renderFloatTag(Canvas canvas, CounterModel counter, long d, long prevD, long h, long prevH, long m,
@@ -1073,21 +1113,24 @@ public class DayDriftWallpaperRenderer {
             Paint paint, float rawProgress) {
         if (currentDigits == null || currentDigits.isEmpty()) return;
 
+        int len = currentDigits.length();
+        if (slotWidthsBuf.length < len) {
+            slotWidthsBuf = new float[len];
+        }
         float totalW = 0;
-        float[] widths = new float[currentDigits.length()];
-        for (int i = 0; i < currentDigits.length(); i++) {
-            widths[i] = paint.measureText(String.valueOf(currentDigits.charAt(i)));
-            totalW += widths[i];
+        for (int i = 0; i < len; i++) {
+            slotWidthsBuf[i] = paint.measureText(String.valueOf(currentDigits.charAt(i)));
+            totalW += slotWidthsBuf[i];
         }
 
         float curX = x - (totalW / 2.0f);
         int origColor = paint.getColor();
         int onePlusRed = Color.parseColor("#EB0029");
 
-        for (int i = 0; i < currentDigits.length(); i++) {
+        for (int i = 0; i < len; i++) {
             char curC = currentDigits.charAt(i);
             char prevC = (prevDigits != null && i < prevDigits.length()) ? prevDigits.charAt(i) : curC;
-            float charW = widths[i];
+            float charW = slotWidthsBuf[i];
             float charCenterX = curX + (charW / 2.0f);
 
             if (curC == '1') {
@@ -1141,29 +1184,29 @@ public class DayDriftWallpaperRenderer {
         float top = -badgeH / 2.0f;
         float bottom = badgeH / 2.0f;
 
-        Path hexPath = new Path();
-        hexPath.moveTo(left + chamfer, top);
-        hexPath.lineTo(right - chamfer, top);
-        hexPath.lineTo(right, top + chamfer);
-        hexPath.lineTo(right, bottom - chamfer);
-        hexPath.lineTo(right - chamfer, bottom);
-        hexPath.lineTo(left + chamfer, bottom);
-        hexPath.lineTo(left, bottom - chamfer);
-        hexPath.lineTo(left, top + chamfer);
-        hexPath.close();
+        tempPath.rewind();
+        tempPath.moveTo(left + chamfer, top);
+        tempPath.lineTo(right - chamfer, top);
+        tempPath.lineTo(right, top + chamfer);
+        tempPath.lineTo(right, bottom - chamfer);
+        tempPath.lineTo(right - chamfer, bottom);
+        tempPath.lineTo(left + chamfer, bottom);
+        tempPath.lineTo(left, bottom - chamfer);
+        tempPath.lineTo(left, top + chamfer);
+        tempPath.close();
 
         // Fill cyber glass
         shapePaint.reset();
         shapePaint.setStyle(Paint.Style.FILL);
         shapePaint.setColor(Color.argb(215, 10, 15, 29));
-        canvas.drawPath(hexPath, shapePaint);
+        canvas.drawPath(tempPath, shapePaint);
 
         // Stroke cyber border
         strokePaint.reset();
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(spToPx(1.5f));
         strokePaint.setColor(Color.argb(160, 33, 201, 152));
-        canvas.drawPath(hexPath, strokePaint);
+        canvas.drawPath(tempPath, strokePaint);
 
         // Cyber Corner Bracket Accents
         float bracketLen = spToPx(10);
@@ -1339,7 +1382,7 @@ public class DayDriftWallpaperRenderer {
         float chipTop = -pillH / 2.0f + chipMargin;
         float chipRight = chipLeft + chipW;
         float chipBottom = pillH / 2.0f - chipMargin;
-        RectF chipRect = new RectF(chipLeft, chipTop, chipRight, chipBottom);
+        chipRect.set(chipLeft, chipTop, chipRight, chipBottom);
 
         shapePaint.setColor(counter.countColor);
         canvas.drawRoundRect(chipRect, pillRadius - spToPx(4), pillRadius - spToPx(4), shapePaint);
@@ -1347,7 +1390,8 @@ public class DayDriftWallpaperRenderer {
         float chipCenterX = (chipLeft + chipRight) / 2.0f;
         float chipCenterY = (chipTop + chipBottom) / 2.0f;
 
-        Paint darkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        darkPaint.reset();
+        darkPaint.setAntiAlias(true);
         darkPaint.setTypeface(countPaint.getTypeface());
         darkPaint.setTextAlign(Paint.Align.CENTER);
         darkPaint.setColor(Color.parseColor("#0B0E14"));
@@ -1426,25 +1470,29 @@ public class DayDriftWallpaperRenderer {
         if (digits == null || digits.isEmpty())
             return;
         int len = digits.length();
+        if (slotWidthsBuf.length < len) {
+            slotWidthsBuf = new float[len];
+        }
         float maxDigitW = getMaxDigitWidth(paint);
-        float[] slotWidths = new float[len];
         float totalWidth = 0f;
         for (int i = 0; i < len; i++) {
             char c = digits.charAt(i);
-            slotWidths[i] = (c >= '0' && c <= '9') ? maxDigitW : paint.measureText(String.valueOf(c));
-            totalWidth += slotWidths[i];
+            slotWidthsBuf[i] = (c >= '0' && c <= '9') ? maxDigitW : paint.measureText(String.valueOf(c));
+            totalWidth += slotWidthsBuf[i];
         }
 
         Paint.FontMetrics fm = paint.getFontMetrics();
         float clipTop = y + fm.ascent;
         float clipBottom = y + fm.descent;
-        RectF unitBounds = (grad != null && grad.enabled)
-                ? new RectF(x - totalWidth / 2.0f, clipTop, x + totalWidth / 2.0f, clipBottom)
-                : null;
+        RectF unitBounds = null;
+        if (grad != null && grad.enabled) {
+            unitBoundsRect.set(x - totalWidth / 2.0f, clipTop, x + totalWidth / 2.0f, clipBottom);
+            unitBounds = unitBoundsRect;
+        }
 
         float curSlotX = x - (totalWidth / 2.0f);
         for (int i = 0; i < len; i++) {
-            float slotW = slotWidths[i];
+            float slotW = slotWidthsBuf[i];
             float digitCenterX = curSlotX + (slotW / 2.0f);
             drawShaderText(canvas, String.valueOf(digits.charAt(i)), digitCenterX, y, paint, grad, unitBounds);
             curSlotX += slotW;
@@ -1477,13 +1525,15 @@ public class DayDriftWallpaperRenderer {
             return;
         }
 
+        if (slotWidthsBuf.length < len) {
+            slotWidthsBuf = new float[len];
+        }
         float maxDigitW = getMaxDigitWidth(paint);
-        float[] slotWidths = new float[len];
         float totalWidth = 0f;
         for (int i = 0; i < len; i++) {
             char c = currentDigits.charAt(i);
-            slotWidths[i] = (c >= '0' && c <= '9') ? maxDigitW : paint.measureText(String.valueOf(c));
-            totalWidth += slotWidths[i];
+            slotWidthsBuf[i] = (c >= '0' && c <= '9') ? maxDigitW : paint.measureText(String.valueOf(c));
+            totalWidth += slotWidthsBuf[i];
         }
 
         // Find index of the ones digit (rightmost digit '0'..'9')
@@ -1507,14 +1557,17 @@ public class DayDriftWallpaperRenderer {
         float digitMidY = y - fontH * 0.35f;
         int origAlpha = paint.getAlpha();
 
-        RectF unitBounds = (grad != null && grad.enabled) ? new RectF(startX, clipTop, startX + totalWidth, clipBottom)
-                : null;
+        RectF unitBounds = null;
+        if (grad != null && grad.enabled) {
+            unitBoundsRect.set(startX, clipTop, startX + totalWidth, clipBottom);
+            unitBounds = unitBoundsRect;
+        }
 
         float curSlotX = startX;
         for (int i = 0; i < len; i++) {
             char curChar = currentDigits.charAt(i);
             char prevChar = prevDigits.charAt(i);
-            float digitSlotW = slotWidths[i];
+            float digitSlotW = slotWidthsBuf[i];
             float digitCenterX = curSlotX + (digitSlotW / 2.0f);
 
             if (curChar == prevChar) {

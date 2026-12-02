@@ -1,312 +1,317 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/bg_dark"
-    android:fitsSystemWindows="true"
-    android:fillViewport="true">
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_card"
+    android:paddingBottom="14dp">
 
+    <!-- Dialog Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="20dp">
+        android:orientation="horizontal"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="18dp"
+        android:paddingBottom="12dp"
+        android:gravity="center_vertical">
 
-        <!-- Header -->
-        <LinearLayout
-            android:layout_width="match_parent"
+        <TextView
+            android:id="@+id/dialogTitle"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="20dp">
+            android:layout_weight="1"
+            android:text="Edit Counter"
+            android:textColor="@color/text_primary"
+            android:textSize="19sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/dialogTitle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Configure Counter"
-                android:textColor="@color/text_primary"
-                android:textSize="22sp"
-                android:textStyle="bold" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCloseDialog"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:padding="0dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            app:icon="@drawable/ic_close"
+            app:iconSize="20dp"
+            app:iconTint="@color/text_secondary"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp" />
+    </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCloseDialog"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:text="✕"
-                android:textColor="@color/text_secondary"
-                android:textSize="16sp"
-                android:backgroundTint="@color/bg_surface_elevated"
-                app:cornerRadius="20dp"
-                android:padding="0dp" />
-        </LinearLayout>
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fillViewport="true"
+        android:clipToPadding="false">
 
-        <!-- Live Real-Time Counter Preview Card -->
-        <FrameLayout
-            android:id="@+id/editorPreviewCard"
-            android:layout_width="match_parent"
-            android:layout_height="180dp"
-            android:background="@drawable/bg_card"
-            android:layout_marginBottom="18dp"
-            android:clipChildren="true"
-            android:clipToPadding="true">
-
-            <com.daydrift.app.view.LiveWallpaperPreviewView
-                android:id="@+id/editorPreviewView"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="LIVE PREVIEW"
-                android:textSize="9sp"
-                android:textStyle="bold"
-                android:textColor="@color/primary"
-                android:background="#CC131824"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:paddingTop="3dp"
-                android:paddingBottom="3dp"
-                android:layout_gravity="top|start"
-                android:layout_margin="10dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnTestAnimation"
-                android:layout_width="wrap_content"
-                android:layout_height="32dp"
-                android:text="▶ Replay Animation"
-                android:textAllCaps="false"
-                android:textSize="11sp"
-                android:backgroundTint="#CC131824"
-                android:textColor="@color/text_primary"
-                app:strokeColor="@color/border_card"
-                app:strokeWidth="1dp"
-                app:cornerRadius="12dp"
-                android:layout_gravity="bottom|end"
-                android:layout_margin="10dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:paddingTop="0dp"
-                android:paddingBottom="0dp" />
-        </FrameLayout>
-
-        <!-- Mode Segmented Switch: Countdown vs Count-Up -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:background="@drawable/bg_card"
-            android:padding="6dp"
-            android:layout_marginBottom="16dp">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnModeCountdown"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:text="⏳ Countdown"
-                android:textAllCaps="false"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:backgroundTint="@color/primary"
-                android:textColor="@color/bg_dark"
-                app:cornerRadius="12dp"
-                android:layout_marginEnd="4dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnModeCountUp"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:text="⏱️ Count-Up (Since)"
-                android:textAllCaps="false"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:backgroundTint="@color/bg_surface_elevated"
-                android:textColor="@color/text_secondary"
-                app:strokeColor="@color/border_card"
-                app:strokeWidth="1dp"
-                app:cornerRadius="12dp"
-                android:layout_marginStart="4dp" />
-        </LinearLayout>
-
-        <!-- Card 1: Title, Emoji, and Visibility -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:background="@drawable/bg_card"
-            android:padding="16dp"
-            android:layout_marginBottom="16dp">
+            android:paddingHorizontal="20dp">
 
+            <!-- Live 120fps Hardware Preview Card -->
+            <FrameLayout
+                android:id="@+id/editorPreviewCard"
+                android:layout_width="match_parent"
+                android:layout_height="176dp"
+                android:background="@drawable/bg_preview_frame"
+                android:padding="2dp"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                android:layout_marginBottom="16dp">
+
+                <com.daydrift.app.render.GLMotionTextureView
+                    android:id="@+id/editorMotionView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone" />
+
+                <com.daydrift.app.view.LiveWallpaperPreviewView
+                    android:id="@+id/editorPreviewView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTestAnimation"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:minHeight="0dp"
+                    android:layout_gravity="bottom|end"
+                    android:layout_margin="10dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="12dp"
+                    android:paddingTop="0dp"
+                    android:paddingBottom="0dp"
+                    android:text="Replay"
+                    android:textSize="11sp"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_primary"
+                    android:backgroundTint="#CC10141E"
+                    app:icon="@drawable/ic_refresh"
+                    app:iconSize="13dp"
+                    app:iconPadding="4dp"
+                    app:iconTint="@color/primary"
+                    app:strokeColor="@color/glass_border"
+                    app:strokeWidth="1dp"
+                    app:cornerRadius="15dp" />
+            </FrameLayout>
+
+            <!-- Counter Direction Mode -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="COUNTER MODE"
+                android:textColor="@color/text_muted"
+                android:textSize="11sp"
+                android:letterSpacing="0.08"
+                android:textStyle="bold"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="16dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnModeCountdown"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="Countdown"
+                    android:textAllCaps="false"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="12dp"
+                    android:layout_marginEnd="6dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnModeCountUp"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_weight="1"
+                    android:text="Count-Up"
+                    android:textAllCaps="false"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    app:cornerRadius="12dp"
+                    android:layout_marginStart="6dp" />
+            </LinearLayout>
+
+            <!-- Event Title Input -->
             <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="Event Title"
-                app:boxBackgroundColor="@color/bg_surface_card"
                 app:boxStrokeColor="@color/primary"
-                app:boxCornerRadiusTopStart="14dp"
-                app:boxCornerRadiusTopEnd="14dp"
-                app:boxCornerRadiusBottomStart="14dp"
-                app:boxCornerRadiusBottomEnd="14dp"
-                android:layout_marginBottom="12dp">
+                app:hintTextColor="@color/primary"
+                android:layout_marginBottom="10dp">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/inputTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textColor="@color/text_primary"
-                    android:maxLines="1" />
+                    android:inputType="textCapSentences"
+                    android:maxLength="40" />
             </com.google.android.material.textfield.TextInputLayout>
 
-            <!-- Show Title Toggle -->
+            <!-- Display Toggles & Title Color -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:layout_marginBottom="12dp">
+                android:layout_marginBottom="6dp">
 
-                <LinearLayout
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:text="Show Event Title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Display Title on Wallpaper"
-                        android:textColor="@color/text_primary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTitleColor"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:minHeight="0dp"
+                    android:text="Title Color"
+                    android:textAllCaps="false"
+                    android:textSize="11sp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="0dp"
+                    android:paddingBottom="0dp"
+                    app:cornerRadius="16dp"
+                    android:layout_marginEnd="10dp" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Toggle title visibility over wallpaper"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
-                </LinearLayout>
-
-                <com.google.android.material.switchmaterial.SwitchMaterial
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/switchShowTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:checked="true"
-                    app:thumbTint="@color/primary"
-                    app:trackTint="@color/bg_surface_elevated" />
+                    android:checked="true" />
             </LinearLayout>
-
-            <!-- Emoji Selection Row -->
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Event Emoji / Icon"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                android:layout_marginBottom="6dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:gravity="center_vertical">
+                android:gravity="center_vertical"
+                android:layout_marginBottom="14dp">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnEmojiPicker"
+                <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="🎯  Choose Emoji"
+                    android:text="Show Unit Labels (Days / Hrs)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchShowTimeTags"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true" />
+            </LinearLayout>
+
+            <!-- Event Badge / Emoji -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="16dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Event Icon Badge"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnEmojiPicker"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:text="🎯"
+                    android:textSize="18sp"
+                    android:backgroundTint="@color/bg_surface_elevated"
+                    app:strokeColor="@color/border_card"
+                    app:strokeWidth="1dp"
+                    app:cornerRadius="12dp"
+                    android:layout_marginEnd="6dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRemoveEmoji"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:text="None"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:backgroundTint="@color/bg_surface_elevated"
+                    app:strokeColor="@color/border_card"
+                    app:strokeWidth="1dp"
+                    app:cornerRadius="12dp" />
+            </LinearLayout>
+
+            <!-- Target Date & Time -->
+            <TextView
+                android:id="@+id/tvDateLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="TARGET DATE &amp; TIME"
+                android:textColor="@color/text_muted"
+                android:textSize="11sp"
+                android:letterSpacing="0.08"
+                android:textStyle="bold"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="18dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDatePicker"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1.2"
+                    android:text="Dec 31, 2026"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:backgroundTint="@color/bg_surface_elevated"
                     app:strokeColor="@color/border_card"
                     app:strokeWidth="1dp"
                     app:cornerRadius="12dp"
-                    android:layout_marginEnd="8dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnRemoveEmoji"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🚫  None"
-                    android:textAllCaps="false"
-                    android:textColor="@color/error"
-                    android:backgroundTint="@color/bg_surface_elevated"
-                    app:strokeColor="@color/border_card"
-                    app:strokeWidth="1dp"
-                    app:cornerRadius="12dp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Card 2: Date & Time -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/bg_card"
-            android:padding="16dp"
-            android:layout_marginBottom="16dp">
-
-            <TextView
-                android:id="@+id/tvDateLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Target Date &amp; Time"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                android:layout_marginBottom="10dp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDatePicker"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="6dp"
-                    android:text="Select Date"
-                    android:textAllCaps="false"
-                    android:backgroundTint="@color/bg_surface_elevated"
-                    android:textColor="@color/text_primary"
-                    app:strokeColor="@color/border_card"
-                    app:strokeWidth="1dp"
-                    app:cornerRadius="12dp" />
+                    android:layout_marginEnd="6dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTimePicker"
                     android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:text="Select Time"
+                    android:layout_height="44dp"
+                    android:layout_weight="0.8"
+                    android:text="12:00 AM"
                     android:textAllCaps="false"
-                    android:backgroundTint="@color/bg_surface_elevated"
                     android:textColor="@color/text_primary"
+                    android:backgroundTint="@color/bg_surface_elevated"
                     app:strokeColor="@color/border_card"
                     app:strokeWidth="1dp"
-                    app:cornerRadius="12dp" />
+                    app:cornerRadius="12dp"
+                    android:layout_marginStart="6dp" />
             </LinearLayout>
-        </LinearLayout>
 
-        <!-- Card 3: Layout Style Dropdown & Position Preset Dropdown -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/bg_card"
-            android:padding="16dp"
-            android:layout_marginBottom="16dp">
-
+            <!-- Visual Design & Typography -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -318,42 +323,35 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Layout &amp; Placement"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp"
+                    android:text="LAYOUT &amp; MOTION"
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.08"
                     android:textStyle="bold" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBrowseLayouts"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
                     android:layout_height="32dp"
-                    android:text="Visual Cards ⤢"
-                    android:textAllCaps="false"
-                    android:textSize="11sp"
-                    android:backgroundTint="@color/bg_surface_elevated"
-                    android:textColor="@color/primary"
-                    app:strokeColor="@color/border_card"
-                    app:strokeWidth="1dp"
-                    app:cornerRadius="12dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
+                    android:minHeight="0dp"
                     android:paddingTop="0dp"
-                    android:paddingBottom="0dp" />
+                    android:paddingBottom="0dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="Browse Cards"
+                    android:textSize="11sp"
+                    android:textAllCaps="false"
+                    app:cornerRadius="16dp" />
             </LinearLayout>
 
-            <!-- Layout Style Dropdown Menu -->
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="Counter Layout Style"
-                app:boxBackgroundColor="@color/bg_surface_elevated"
                 app:boxStrokeColor="@color/primary"
-                app:boxCornerRadiusTopStart="12dp"
-                app:boxCornerRadiusTopEnd="12dp"
-                app:boxCornerRadiusBottomStart="12dp"
-                app:boxCornerRadiusBottomEnd="12dp"
-                android:layout_marginBottom="14dp">
+                app:hintTextColor="@color/primary"
+                android:layout_marginBottom="12dp">
 
                 <AutoCompleteTextView
                     android:id="@+id/menuLayoutStyle"
@@ -363,19 +361,14 @@
                     android:textColor="@color/text_primary" />
             </com.google.android.material.textfield.TextInputLayout>
 
-            <!-- Animation Style Dropdown Menu -->
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="Transition Animation"
-                app:boxBackgroundColor="@color/bg_surface_elevated"
                 app:boxStrokeColor="@color/primary"
-                app:boxCornerRadiusTopStart="12dp"
-                app:boxCornerRadiusTopEnd="12dp"
-                app:boxCornerRadiusBottomStart="12dp"
-                app:boxCornerRadiusBottomEnd="12dp"
-                android:layout_marginBottom="14dp">
+                app:hintTextColor="@color/primary"
+                android:layout_marginBottom="12dp">
 
                 <AutoCompleteTextView
                     android:id="@+id/menuAnimationStyle"
@@ -385,19 +378,14 @@
                     android:textColor="@color/text_primary" />
             </com.google.android.material.textfield.TextInputLayout>
 
-            <!-- Position Preset Dropdown Menu -->
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="Position Preset"
-                app:boxBackgroundColor="@color/bg_surface_elevated"
+                android:hint="Screen Placement"
                 app:boxStrokeColor="@color/primary"
-                app:boxCornerRadiusTopStart="12dp"
-                app:boxCornerRadiusTopEnd="12dp"
-                app:boxCornerRadiusBottomStart="12dp"
-                app:boxCornerRadiusBottomEnd="12dp"
-                android:layout_marginBottom="14dp">
+                app:hintTextColor="@color/primary"
+                android:layout_marginBottom="12dp">
 
                 <AutoCompleteTextView
                     android:id="@+id/menuPositionPreset"
@@ -407,54 +395,38 @@
                     android:textColor="@color/text_primary" />
             </com.google.android.material.textfield.TextInputLayout>
 
-            <!-- Font Selector Button -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSelectFont"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:text="Typography Font: Sans-Serif Bold (100+ Available)"
+                android:layout_height="46dp"
+                android:text="Typography: Modern Sans"
                 android:textAllCaps="false"
-                android:backgroundTint="@color/bg_surface_elevated"
                 android:textColor="@color/text_primary"
-                app:icon="@drawable/ic_font"
-                app:iconTint="@color/primary"
-                app:iconGravity="textStart"
+                android:backgroundTint="@color/bg_surface_elevated"
                 app:strokeColor="@color/border_card"
                 app:strokeWidth="1dp"
-                app:cornerRadius="14dp" />
-        </LinearLayout>
+                app:cornerRadius="12dp"
+                android:layout_marginBottom="18dp" />
 
-        <!-- Card 4: Countdown Colors & Gradients -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:background="@drawable/bg_card"
-            android:padding="16dp"
-            android:layout_marginBottom="24dp">
-
+            <!-- Digit Coloring -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Color &amp; Gradient Engine"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp"
+                android:text="DIGIT APPEARANCE"
+                android:textColor="@color/text_muted"
+                android:textSize="11sp"
+                android:letterSpacing="0.08"
                 android:textStyle="bold"
-                android:layout_marginBottom="10dp" />
+                android:layout_marginBottom="8dp" />
 
-            <!-- Color Format Dropdown -->
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="Digit Color Format"
-                app:boxBackgroundColor="@color/bg_surface_elevated"
+                android:hint="Fill Type"
                 app:boxStrokeColor="@color/primary"
-                app:boxCornerRadiusTopStart="12dp"
-                app:boxCornerRadiusTopEnd="12dp"
-                app:boxCornerRadiusBottomStart="12dp"
-                app:boxCornerRadiusBottomEnd="12dp"
-                android:layout_marginBottom="12dp">
+                app:hintTextColor="@color/primary"
+                android:layout_marginBottom="10dp">
 
                 <AutoCompleteTextView
                     android:id="@+id/menuColorFormat"
@@ -464,30 +436,28 @@
                     android:textColor="@color/text_primary" />
             </com.google.android.material.textfield.TextInputLayout>
 
-            <!-- Solid Color Picker Button -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSolidCountColor"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Choose Solid Color"
+                android:layout_height="44dp"
+                android:text="Solid Digit Color"
                 android:textAllCaps="false"
-                android:textColor="@color/white"
                 app:cornerRadius="12dp"
-                android:visibility="gone"
                 android:layout_marginBottom="12dp" />
 
-            <!-- Gradient Options Container -->
             <LinearLayout
                 android:id="@+id/layoutCountGradientOptions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:layout_marginBottom="14dp">
 
                 <TextView
                     android:id="@+id/tvCountGradAngle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Gradient Angle: 45°"
+                    android:text="Gradient Angle: 135°"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -497,7 +467,6 @@
                     android:layout_height="wrap_content"
                     android:valueFrom="0"
                     android:valueTo="360"
-                    android:value="45"
                     android:stepSize="15"
                     app:thumbColor="@color/primary"
                     app:trackColorActive="@color/primary" />
@@ -506,79 +475,71 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:layout_marginTop="4dp">
+                    android:layout_marginTop="6dp">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCountStartColor"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="42dp"
                         android:layout_weight="1"
-                        android:layout_marginEnd="6dp"
-                        android:text="Start Color"
+                        android:text="Start"
                         android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        app:cornerRadius="12dp" />
+                        app:cornerRadius="12dp"
+                        android:layout_marginEnd="6dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCountEndColor"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="42dp"
                         android:layout_weight="1"
-                        android:layout_marginStart="6dp"
-                        android:text="End Color"
+                        android:text="End"
                         android:textAllCaps="false"
-                        android:textColor="@color/white"
-                        app:cornerRadius="12dp" />
+                        app:cornerRadius="12dp"
+                        android:layout_marginStart="6dp" />
                 </LinearLayout>
             </LinearLayout>
 
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/cbSetActiveWallpaper"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Set active on live wallpaper"
+                android:textColor="@color/text_primary"
+                android:checked="true"
+                android:layout_marginBottom="12dp" />
+
+            <!-- Actions -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingTop="4dp">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCancel"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:text="Cancel"
+                    android:textAllCaps="false"
+                    android:textColor="@color/text_secondary"
+                    android:backgroundTint="@color/bg_surface_elevated"
+                    app:cornerRadius="14dp"
+                    android:layout_marginEnd="8dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSave"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:text="Save"
+                    android:textAllCaps="false"
+                    android:textStyle="bold"
+                    android:textColor="@color/bg_dark"
+                    android:backgroundTint="@color/primary"
+                    app:cornerRadius="14dp"
+                    android:layout_marginStart="8dp" />
+            </LinearLayout>
         </LinearLayout>
-
-        <com.google.android.material.checkbox.MaterialCheckBox
-            android:id="@+id/cbSetActiveWallpaper"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Set as active live wallpaper counter"
-            android:textColor="@color/text_primary"
-            android:textSize="13sp"
-            android:checked="true"
-            app:buttonTint="@color/primary"
-            android:layout_marginBottom="12dp" />
-
-        <!-- Save and Cancel Actions -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginBottom="24dp">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCancel"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="8dp"
-                android:text="Cancel"
-                android:textAllCaps="false"
-                android:backgroundTint="@color/bg_surface_elevated"
-                android:textColor="@color/text_secondary"
-                app:strokeColor="@color/border_card"
-                app:strokeWidth="1dp"
-                app:cornerRadius="14dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSave"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="2"
-                android:layout_marginStart="8dp"
-                android:text="Save Counter"
-                android:textAllCaps="false"
-                android:textStyle="bold"
-                android:backgroundTint="@color/primary"
-                android:textColor="@color/bg_dark"
-                app:cornerRadius="14dp" />
-        </LinearLayout>
-
-    </LinearLayout>
-</ScrollView>
+    </ScrollView>
+</LinearLayout>

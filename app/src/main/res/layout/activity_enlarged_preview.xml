@@ -1,174 +1,145 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootEnlarged"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark">
 
+    <!-- Fullscreen 120fps Hardware Shader Canvas -->
+    <com.daydrift.app.render.GLMotionTextureView
+        android:id="@+id/enlargedMotionView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- Fullscreen Video Layer -->
     <TextureView
         android:id="@+id/enlargedVideoTextureView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
+    <!-- Interactive Counter Gesture Canvas -->
     <com.daydrift.app.view.LiveWallpaperPreviewView
         android:id="@+id/enlargedPreviewView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Top Overlay Bar -->
+    <!-- Floating Top Controls -->
     <LinearLayout
         android:id="@+id/enlargedTopBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_gravity="top"
         android:orientation="horizontal"
+        android:gravity="center_vertical"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="14dp"
-        android:gravity="center_vertical"
-        android:background="#DD0B0E14">
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
 
-        <ImageButton
-            android:id="@+id/btnBack"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="@drawable/bg_pill"
-            android:src="@android:drawable/ic_menu_close_clear_cancel"
-            app:tint="@color/text_primary" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCloseEnlarged"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            app:icon="@drawable/ic_close"
+            app:iconSize="18dp"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconTint="@color/text_primary"
+            android:backgroundTint="#CC10141E"
+            app:strokeColor="@color/glass_border"
+            app:strokeWidth="1dp"
+            app:cornerRadius="20dp" />
 
-        <TextView
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="14dp"
-            android:text="Align &amp; Scale Counter"
-            android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:orientation="vertical"
+            android:gravity="center"
+            android:paddingHorizontal="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Fullscreen Preview"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Drag, pinch to zoom, two-finger rotate"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnDone"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Save Alignment"
-            android:textAllCaps="false"
-            android:backgroundTint="@color/primary"
-            android:textColor="@color/bg_dark"
-            android:textStyle="bold"
-            app:cornerRadius="14dp" />
+            android:id="@+id/btnResetTransform"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:padding="0dp"
+            app:icon="@drawable/ic_reset"
+            app:iconSize="18dp"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconTint="@color/primary"
+            android:backgroundTint="#CC10141E"
+            app:strokeColor="@color/glass_border"
+            app:strokeWidth="1dp"
+            app:cornerRadius="20dp" />
     </LinearLayout>
 
-    <!-- Bottom Control Dock -->
+    <!-- Floating Bottom Metrics & Done Bar -->
     <LinearLayout
-        android:id="@+id/enlargedBottomDock"
+        android:id="@+id/enlargedBottomBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:orientation="vertical"
-        android:background="#EE131824"
-        android:padding="16dp">
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="20dp"
+        android:padding="12dp"
+        android:background="@drawable/bg_glass_pill">
 
-        <!-- Hint text -->
         <TextView
-            android:layout_width="wrap_content"
+            android:id="@+id/tvTransformMetrics"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:text="Drag to relocate • Pinch to resize • Twist to rotate"
+            android:layout_weight="1"
+            android:fontFeatureSettings="tnum"
+            android:text="Pos 50%, 45%  |  Scale 1.0x  |  0°"
             android:textColor="@color/text_secondary"
             android:textSize="12sp"
-            android:layout_marginBottom="10dp" />
+            android:paddingStart="6dp" />
 
-        <!-- Sliders -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="6dp">
-
-            <TextView
-                android:layout_width="56dp"
-                android:layout_height="wrap_content"
-                android:text="Size"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderScale"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:valueFrom="0.5"
-                android:valueTo="2.5"
-                android:value="1.0"
-                app:thumbColor="@color/primary"
-                app:trackColorActive="@color/primary"
-                app:trackColorInactive="@color/border_card" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="12dp">
-
-            <TextView
-                android:layout_width="56dp"
-                android:layout_height="wrap_content"
-                android:text="Rotate"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sliderRotation"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:valueFrom="-180.0"
-                android:valueTo="180.0"
-                android:value="0.0"
-                app:thumbColor="@color/secondary"
-                app:trackColorActive="@color/secondary"
-                app:trackColorInactive="@color/border_card" />
-        </LinearLayout>
-
-        <!-- Action Buttons Row -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnResetRotation"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Reset Rotation"
-                android:textAllCaps="false"
-                android:layout_marginEnd="6dp"
-                android:backgroundTint="@color/bg_surface_elevated"
-                android:textColor="@color/text_primary"
-                app:strokeColor="@color/border_card"
-                app:strokeWidth="1dp"
-                app:cornerRadius="12dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnResetNormal"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Reset Normal"
-                android:textAllCaps="false"
-                android:layout_marginStart="6dp"
-                android:backgroundTint="@color/bg_surface_elevated"
-                android:textColor="@color/text_primary"
-                app:strokeColor="@color/border_card"
-                app:strokeWidth="1dp"
-                app:cornerRadius="12dp" />
-        </LinearLayout>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDoneEnlarged"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:minHeight="0dp"
+            android:text="Done"
+            android:textAllCaps="false"
+            android:textStyle="bold"
+            android:textSize="13sp"
+            android:textColor="@color/bg_dark"
+            android:backgroundTint="@color/primary"
+            app:icon="@drawable/ic_check"
+            app:iconSize="15dp"
+            app:iconPadding="6dp"
+            app:iconTint="@color/bg_dark"
+            app:cornerRadius="19dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="16dp" />
     </LinearLayout>
-
 </FrameLayout>

@@ -1,473 +1,476 @@
 package com.daydrift.app.ui;
 
-import android.app.DatePickerDialog;
 import android.app.Dialog;
-import android.app.TimePickerDialog;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+
 import com.daydrift.app.R;
-import com.daydrift.app.data.CounterRepository;
 import com.daydrift.app.data.FontManager;
 import com.daydrift.app.data.WallpaperRepository;
 import com.daydrift.app.model.CounterModel;
 import com.daydrift.app.model.GradientConfig;
-import com.daydrift.app.model.SelectionItem;
 import com.daydrift.app.model.WallpaperConfig;
+import com.daydrift.app.render.GLMotionTextureView;
 import com.daydrift.app.view.LiveWallpaperPreviewView;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.datepicker.MaterialDatePicker;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
-import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.timepicker.MaterialTimePicker;
+import com.google.android.material.timepicker.TimeFormat;
 
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 
 public class CounterEditorDialog {
+
     public interface OnSaveListener {
-        void onSave(CounterModel counter);
+        void onSave(CounterModel savedCounter);
     }
 
+    private static final String[] LAYOUT_KEYS = {
+            CounterModel.STYLE_CLASSIC, CounterModel.STYLE_MINIMAL, CounterModel.STYLE_RING,
+            CounterModel.STYLE_CARD, CounterModel.STYLE_PILL, CounterModel.STYLE_BLOCK,
+            CounterModel.STYLE_NEON, CounterModel.STYLE_FLIP, CounterModel.STYLE_EDITORIAL,
+            CounterModel.STYLE_BENTO, CounterModel.STYLE_CYBER_HUD, CounterModel.STYLE_FLOAT_TAG,
+            CounterModel.STYLE_ONEPLUS, CounterModel.STYLE_HEX_BADGE, CounterModel.STYLE_ARC_DIAL,
+            CounterModel.STYLE_NEO_PILL, CounterModel.STYLE_CAPSULE_HUD, CounterModel.STYLE_RETRO_FLAP,
+            CounterModel.STYLE_SPEEDO_GAUGE
+    };
+
+    private static final String[] LAYOUT_LABELS = {
+            "Classic Stacked", "Minimal Split", "Orbital Ring",
+            "Frosted Card", "Compact Pill", "Split Blocks",
+            "Neon Glow", "Mechanical Flip", "Editorial Serif",
+            "Bento Grid", "Cyber HUD", "Floating Tag",
+            "Red Accent Clock", "Hex Badge", "Arc Dial",
+            "Neo Pill", "Capsule HUD", "Retro Flap",
+            "Speedometer Gauge"
+    };
+
+    private static final String[] ANIM_KEYS = {
+            CounterModel.ANIM_ROLL, CounterModel.ANIM_FLIP, CounterModel.ANIM_FADE_SCALE,
+            CounterModel.ANIM_SLIDE_HORIZ, CounterModel.ANIM_NONE
+    };
+
+    private static final String[] ANIM_LABELS = {
+            "Roller Slot", "Flip Fold", "Fade Scale",
+            "Slide Horizontal", "Instant (None)"
+    };
+
+    private static final String[] POS_LABELS = {
+            "Top Upper", "Center Display", "Bottom Lower"
+    };
+    private static final float[] POS_Y_VALUES = { 0.25f, 0.45f, 0.72f };
+
+    private static final String[] COLOR_FORMAT_LABELS = { "Solid Color", "Gradient Fill" };
+
     public static void show(AppCompatActivity activity, CounterModel existingCounter, OnSaveListener listener) {
-        WallpaperConfig wallpaperConfig = WallpaperRepository.getInstance(activity).getConfig();
-        show(activity, existingCounter, wallpaperConfig, listener);
+        show(activity, existingCounter, WallpaperRepository.getInstance(activity).getConfigSnapshot(), listener);
     }
 
     public static void show(AppCompatActivity activity, CounterModel existingCounter, WallpaperConfig wallpaperConfig, OnSaveListener listener) {
-        Dialog dialog = new Dialog(activity, R.style.Theme_DayDrift);
-        View view = LayoutInflater.from(activity).inflate(R.layout.dialog_counter_editor, null);
+        Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        View view = LayoutInflater.from(activity).inflate(R.layout.dialog_counter_editor, null, false);
         dialog.setContentView(view);
-        dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 
-        // Detached working draft copy so modifications are never committed until Save is clicked
-        final CounterModel model = existingCounter != null
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            dialog.getWindow().setLayout(
+                    (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.94f),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+
+        final WallpaperConfig bgConfig = wallpaperConfig != null
+                ? wallpaperConfig.copy()
+                : WallpaperRepository.getInstance(activity).getConfigSnapshot();
+        bgConfig.showCountersOnWallpaper = true;
+
+        final CounterModel workingModel = existingCounter != null
                 ? CounterModel.fromJsonObject(existingCounter.toJsonObject())
-                : new CounterModel();
+                : new CounterModel("Milestone", System.currentTimeMillis() + (7L * 24 * 3600 * 1000), "🎯");
+        workingModel.isVisibleOnWallpaper = true;
+
+        if (workingModel.countGradient == null) {
+            workingModel.countGradient = new GradientConfig(
+                    false, GradientConfig.TYPE_LINEAR, 135, workingModel.countColor, Color.parseColor("#38BDF8"));
+        }
 
         TextView dialogTitle = view.findViewById(R.id.dialogTitle);
-        dialogTitle.setText(existingCounter != null ? "Edit Countdown" : "Create Countdown");
+        dialogTitle.setText(existingCounter == null ? "Create Counter" : "Edit Counter");
 
-        view.findViewById(R.id.btnCloseDialog).setOnClickListener(v -> dialog.dismiss());
+        GLMotionTextureView motionPreview = view.findViewById(R.id.editorMotionView);
+        LiveWallpaperPreviewView previewView = view.findViewById(R.id.editorPreviewView);
+        previewView.setPreviewMode(LiveWallpaperPreviewView.MODE_CARD);
+        previewView.setInteractive(false);
+        previewView.setConfig(bgConfig, workingModel);
 
-        // 1. Live Interactive Real-Time Preview Card
-        final LiveWallpaperPreviewView editorPreview = view.findViewById(R.id.editorPreviewView);
-        editorPreview.setPreviewMode(LiveWallpaperPreviewView.MODE_CARD);
-        editorPreview.setConfig(wallpaperConfig, model);
-        editorPreview.setInteractive(false);
-        editorPreview.startTicking();
+        if (WallpaperConfig.TYPE_MOTION.equals(bgConfig.backgroundType)) {
+            motionPreview.setVisibility(View.VISIBLE);
+            motionPreview.setConfig(bgConfig);
+            motionPreview.setRunning(true);
+        } else {
+            motionPreview.setVisibility(View.GONE);
+        }
 
-        final Runnable refreshPreview = () -> {
-            editorPreview.setConfig(wallpaperConfig, model);
-            editorPreview.invalidate();
-        };
+        dialog.setOnDismissListener(d -> motionPreview.setRunning(false));
 
-        // Test / Replay Animation Button
-        view.findViewById(R.id.btnTestAnimation).setOnClickListener(v -> {
-            editorPreview.forceTestAnimation();
-        });
+        view.findViewById(R.id.btnTestAnimation).setOnClickListener(v -> previewView.forceTestAnimation());
 
-        // Mode Selection: Countdown vs Count-Up
         MaterialButton btnModeCountdown = view.findViewById(R.id.btnModeCountdown);
         MaterialButton btnModeCountUp = view.findViewById(R.id.btnModeCountUp);
         TextView tvDateLabel = view.findViewById(R.id.tvDateLabel);
 
-        final Runnable updateModeButtons = () -> {
-            if (model.isCountUp) {
-                btnModeCountUp.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activity.getColor(R.color.primary)));
-                btnModeCountUp.setTextColor(activity.getColor(R.color.bg_dark));
-                btnModeCountdown.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activity.getColor(R.color.bg_surface_elevated)));
-                btnModeCountdown.setTextColor(activity.getColor(R.color.text_secondary));
-                if (tvDateLabel != null) {
-                    tvDateLabel.setText("Milestone / Start Date & Time (Past Date)");
-                }
-            } else {
-                btnModeCountdown.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activity.getColor(R.color.primary)));
-                btnModeCountdown.setTextColor(activity.getColor(R.color.bg_dark));
-                btnModeCountUp.setBackgroundTintList(android.content.res.ColorStateList.valueOf(activity.getColor(R.color.bg_surface_elevated)));
-                btnModeCountUp.setTextColor(activity.getColor(R.color.text_secondary));
-                if (tvDateLabel != null) {
-                    tvDateLabel.setText("Target Date & Time (Future Date)");
-                }
-            }
+        Runnable syncDirectionButtons = () -> {
+            applyModeToggleStyle(activity, btnModeCountdown, !workingModel.isCountUp);
+            applyModeToggleStyle(activity, btnModeCountUp, workingModel.isCountUp);
+            tvDateLabel.setText(workingModel.isCountUp ? "START DATE & TIME" : "TARGET DATE & TIME");
         };
-        updateModeButtons.run();
 
         btnModeCountdown.setOnClickListener(v -> {
-            model.isCountUp = false;
-            updateModeButtons.run();
-            refreshPreview.run();
+            workingModel.isCountUp = false;
+            syncDirectionButtons.run();
+            previewView.setConfig(bgConfig, workingModel);
         });
-
         btnModeCountUp.setOnClickListener(v -> {
-            model.isCountUp = true;
-            updateModeButtons.run();
-            refreshPreview.run();
+            workingModel.isCountUp = true;
+            syncDirectionButtons.run();
+            previewView.setConfig(bgConfig, workingModel);
         });
+        syncDirectionButtons.run();
 
-        // 2. Title & Visibility
+        // Title & Visibility & Title Color
         TextInputEditText inputTitle = view.findViewById(R.id.inputTitle);
-        inputTitle.setText(model.title);
+        inputTitle.setText(workingModel.title);
         inputTitle.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                model.title = s != null ? s.toString() : "";
-                refreshPreview.run();
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                workingModel.title = s != null ? s.toString() : "";
+                previewView.setConfig(bgConfig, workingModel);
             }
-            @Override
-            public void afterTextChanged(Editable s) {}
+            @Override public void afterTextChanged(Editable s) {}
         });
 
-        SwitchMaterial switchShowTitle = view.findViewById(R.id.switchShowTitle);
-        switchShowTitle.setChecked(model.showTitle);
-        switchShowTitle.setOnCheckedChangeListener((btn, isChecked) -> {
-            model.showTitle = isChecked;
-            refreshPreview.run();
+        MaterialSwitch switchShowTitle = view.findViewById(R.id.switchShowTitle);
+        switchShowTitle.setChecked(workingModel.showTitle);
+        switchShowTitle.setOnCheckedChangeListener((b, checked) -> {
+            workingModel.showTitle = checked;
+            previewView.setConfig(bgConfig, workingModel);
         });
 
-        // 3. Emoji selection
-        MaterialButton btnEmoji = view.findViewById(R.id.btnEmojiPicker);
+        MaterialButton btnTitleColor = view.findViewById(R.id.btnTitleColor);
+        applySwatchButton(activity, btnTitleColor, workingModel.titleColor, "Title Color");
+        btnTitleColor.setOnClickListener(v ->
+                ColorPickerDialog.show(activity, "Title Text Color", workingModel.titleColor, color -> {
+                    workingModel.titleColor = color;
+                    applySwatchButton(activity, btnTitleColor, color, "Title Color");
+                    previewView.setConfig(bgConfig, workingModel);
+                }));
+
+        MaterialSwitch switchShowTimeTags = view.findViewById(R.id.switchShowTimeTags);
+        switchShowTimeTags.setChecked(workingModel.showTimeTags);
+        switchShowTimeTags.setOnCheckedChangeListener((b, checked) -> {
+            workingModel.showTimeTags = checked;
+            previewView.setConfig(bgConfig, workingModel);
+        });
+
+        // Emoji Badge
+        MaterialButton btnEmojiPicker = view.findViewById(R.id.btnEmojiPicker);
         MaterialButton btnRemoveEmoji = view.findViewById(R.id.btnRemoveEmoji);
-        updateEmojiButtonLabel(btnEmoji, model.emoji, model.showEmoji);
+        Runnable syncEmojiUi = () -> {
+            boolean hasEmoji = workingModel.showEmoji && workingModel.emoji != null && !workingModel.emoji.trim().isEmpty();
+            btnEmojiPicker.setText(hasEmoji ? workingModel.emoji : "Pick");
+            btnRemoveEmoji.setVisibility(hasEmoji ? View.VISIBLE : View.GONE);
+        };
+        syncEmojiUi.run();
 
-        btnEmoji.setOnClickListener(v -> {
+        btnEmojiPicker.setOnClickListener(v -> {
             EmojiPickerBottomSheet sheet = new EmojiPickerBottomSheet();
             sheet.setListener(emoji -> {
-                if (emoji == null || emoji.trim().isEmpty()) {
-                    model.emoji = "";
-                    model.showEmoji = false;
-                } else {
-                    model.emoji = emoji.trim();
-                    model.showEmoji = true;
-                }
-                updateEmojiButtonLabel(btnEmoji, model.emoji, model.showEmoji);
-                refreshPreview.run();
+                workingModel.emoji = emoji;
+                workingModel.showEmoji = true;
+                syncEmojiUi.run();
+                previewView.setConfig(bgConfig, workingModel);
             });
             sheet.show(activity.getSupportFragmentManager(), "emoji_picker");
         });
 
         btnRemoveEmoji.setOnClickListener(v -> {
-            model.emoji = "";
-            model.showEmoji = false;
-            updateEmojiButtonLabel(btnEmoji, "", false);
-            refreshPreview.run();
+            workingModel.emoji = "";
+            workingModel.showEmoji = false;
+            syncEmojiUi.run();
+            previewView.setConfig(bgConfig, workingModel);
         });
 
-        // 4. Date and Time Pickers
-        MaterialButton btnDate = view.findViewById(R.id.btnDatePicker);
-        MaterialButton btnTime = view.findViewById(R.id.btnTimePicker);
-        Calendar cal = Calendar.getInstance();
-        cal.setTimeInMillis(model.targetTimestamp);
+        // Material 3 Date & Time Pickers (with UTC <-> Local calendar safety)
+        MaterialButton btnDatePicker = view.findViewById(R.id.btnDatePicker);
+        MaterialButton btnTimePicker = view.findViewById(R.id.btnTimePicker);
+        SimpleDateFormat dateFmt = new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault());
+        SimpleDateFormat timeFmt = new SimpleDateFormat("h:mm a", Locale.getDefault());
 
-        SimpleDateFormat dateFormat = new SimpleDateFormat("MMM dd, yyyy", Locale.getDefault());
-        SimpleDateFormat timeFormat = new SimpleDateFormat("hh:mm a", Locale.getDefault());
-        btnDate.setText(dateFormat.format(new Date(model.targetTimestamp)));
-        btnTime.setText(timeFormat.format(new Date(model.targetTimestamp)));
+        Runnable syncDateTimeLabels = () -> {
+            Date d = new Date(workingModel.targetTimestamp);
+            btnDatePicker.setText(dateFmt.format(d));
+            btnTimePicker.setText(timeFmt.format(d));
+        };
+        syncDateTimeLabels.run();
 
-        btnDate.setOnClickListener(v -> {
-            new DatePickerDialog(activity, (dp, year, month, day) -> {
-                cal.set(Calendar.YEAR, year);
-                cal.set(Calendar.MONTH, month);
-                cal.set(Calendar.DAY_OF_MONTH, day);
-                model.targetTimestamp = cal.getTimeInMillis();
-                btnDate.setText(dateFormat.format(new Date(model.targetTimestamp)));
-                refreshPreview.run();
-            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show();
+        btnDatePicker.setOnClickListener(v -> {
+            Calendar localCal = Calendar.getInstance();
+            localCal.setTimeInMillis(workingModel.targetTimestamp);
+            Calendar utcInit = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+            utcInit.clear();
+            utcInit.set(localCal.get(Calendar.YEAR), localCal.get(Calendar.MONTH), localCal.get(Calendar.DAY_OF_MONTH));
+
+            MaterialDatePicker<Long> datePicker = MaterialDatePicker.Builder.datePicker()
+                    .setTitleText("Select Target Date")
+                    .setSelection(utcInit.getTimeInMillis())
+                    .build();
+            datePicker.addOnPositiveButtonClickListener(selection -> {
+                if (selection == null) return;
+                Calendar pickedUtc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+                pickedUtc.setTimeInMillis(selection);
+
+                Calendar updated = Calendar.getInstance();
+                updated.setTimeInMillis(workingModel.targetTimestamp);
+                updated.set(Calendar.YEAR, pickedUtc.get(Calendar.YEAR));
+                updated.set(Calendar.MONTH, pickedUtc.get(Calendar.MONTH));
+                updated.set(Calendar.DAY_OF_MONTH, pickedUtc.get(Calendar.DAY_OF_MONTH));
+                workingModel.targetTimestamp = updated.getTimeInMillis();
+                syncDateTimeLabels.run();
+                previewView.setConfig(bgConfig, workingModel);
+            });
+            datePicker.show(activity.getSupportFragmentManager(), "material_date_picker");
         });
 
-        btnTime.setOnClickListener(v -> {
-            new TimePickerDialog(activity, (tp, hour, minute) -> {
-                cal.set(Calendar.HOUR_OF_DAY, hour);
-                cal.set(Calendar.MINUTE, minute);
-                model.targetTimestamp = cal.getTimeInMillis();
-                btnTime.setText(timeFormat.format(new Date(model.targetTimestamp)));
-                refreshPreview.run();
-            }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), false).show();
+        btnTimePicker.setOnClickListener(v -> {
+            Calendar cal = Calendar.getInstance();
+            cal.setTimeInMillis(workingModel.targetTimestamp);
+            MaterialTimePicker timePicker = new MaterialTimePicker.Builder()
+                    .setTimeFormat(TimeFormat.CLOCK_12H)
+                    .setHour(cal.get(Calendar.HOUR_OF_DAY))
+                    .setMinute(cal.get(Calendar.MINUTE))
+                    .setTitleText("Select Time")
+                    .build();
+            timePicker.addOnPositiveButtonClickListener(btn -> {
+                Calendar updated = Calendar.getInstance();
+                updated.setTimeInMillis(workingModel.targetTimestamp);
+                updated.set(Calendar.HOUR_OF_DAY, timePicker.getHour());
+                updated.set(Calendar.MINUTE, timePicker.getMinute());
+                updated.set(Calendar.SECOND, 0);
+                workingModel.targetTimestamp = updated.getTimeInMillis();
+                syncDateTimeLabels.run();
+                previewView.setConfig(bgConfig, workingModel);
+            });
+            timePicker.show(activity.getSupportFragmentManager(), "material_time_picker");
         });
 
-        // 5. Layout Style Dropdown Menu (12 Modern Styles with Visual Previews)
-        List<SelectionItem> layoutItems = new ArrayList<>();
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_CLASSIC, "Classic Quad Stack", "04 : 18 : 29 : 53 with colons & tags", "Popular", R.drawable.ic_layout_classic));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_MINIMAL, "Minimal Days Remaining", "Oversized bold count with status text", "Clean", R.drawable.ic_layout_minimal));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_RING, "Circular Ring Progress", "Smooth sweep radial arc with glowing tip", "Progress", R.drawable.ic_layout_ring));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_CARD, "Frosted Glass Card", "Translucent card container auto-sized for content", "Glass", R.drawable.ic_layout_card));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_PILL, "Compact Pill Badge", "Horizontal capsule pill with title and timer inside", "Capsule", R.drawable.ic_layout_pill));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_BLOCK, "Grid Time Blocks", "4 frosted tiles for Days, Hours, Mins, and Secs", "Modular", R.drawable.ic_layout_block));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_NEON, "Neon Cyber Glow", "High-intensity glowing neon digits and title glow", "Cyber", R.drawable.ic_layout_neon));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_FLIP, "Retro Split-Flap Clock", "Mechanical split-flap cards with groove lines", "Mechanical", R.drawable.ic_layout_flip));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_EDITORIAL, "Luxury Editorial Serif", "High-fashion hairline rules with tracked tags", "Editorial", R.drawable.ic_layout_editorial));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_BENTO, "2×2 Bento Box Tiles", "Modern 2×2 squircle grid with corner badges", "Bento", R.drawable.ic_layout_bento));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_CYBER_HUD, "Sci-Fi Terminal HUD", "Tactical HUD with corner brackets and telemetry", "Tactical", R.drawable.ic_layout_cyber));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_FLOAT_TAG, "Floating Capsule Badges", "4 floating translucent capsules with bold numbers", "Modern", R.drawable.ic_layout_float));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_ONEPLUS, "OnePlus Crimson Clock", "Signature red '1' lockscreen minimalist clock", "OnePlus", R.drawable.ic_layout_oneplus));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_HEX_BADGE, "Cyberpunk Hex Badge", "Angular hexagonal plaque with telemetry brackets", "Hexagon", R.drawable.ic_layout_hex));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_ARC_DIAL, "Cosmic Orbit Arc", "240° sweeping radial gauge with orbital traveler dot", "Radial", R.drawable.ic_layout_arc));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_NEO_PILL, "Asymmetric Bento Pill", "Modern split-pill badge with milestone counter chip", "Asymmetric", R.drawable.ic_layout_neo_pill));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_CAPSULE_HUD, "Dynamic Island Capsule", "Sleek iOS-inspired pill with live radar beacon and sub-timer", "Dynamic", R.drawable.ic_layout_capsule));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_RETRO_FLAP, "Departure Split-Flap", "Airport split-flap board with mechanical groove cards", "Mechanical", R.drawable.ic_layout_retro_flap));
-        layoutItems.add(new SelectionItem(CounterModel.STYLE_SPEEDO_GAUGE, "Cockpit Chrono Gauge", "Twin tachometer speedometer dials with neon needle pointer", "Chrono", R.drawable.ic_layout_speedo));
-
-        AutoCompleteTextView menuLayoutStyle = view.findViewById(R.id.menuLayoutStyle);
-        SelectionAdapter layoutAdapter = new SelectionAdapter(activity, layoutItems);
-        menuLayoutStyle.setAdapter(layoutAdapter);
-
-        int currentLayoutIndex = 0;
-        for (int i = 0; i < layoutItems.size(); i++) {
-            if (layoutItems.get(i).key.equalsIgnoreCase(model.layoutStyle)) {
-                currentLayoutIndex = i;
-                break;
-            }
-        }
-        menuLayoutStyle.setText(layoutItems.get(currentLayoutIndex).title, false);
-        menuLayoutStyle.setOnItemClickListener((parent, v, pos, id) -> {
-            model.layoutStyle = layoutItems.get(pos).key;
-            refreshPreview.run();
+        // Layout dropdown + Browse Sheet
+        AutoCompleteTextView menuLayout = view.findViewById(R.id.menuLayoutStyle);
+        ArrayAdapter<String> layoutAdapter = new ArrayAdapter<>(activity, R.layout.item_dropdown_preview, LAYOUT_LABELS);
+        menuLayout.setAdapter(layoutAdapter);
+        menuLayout.setText(labelForKey(workingModel.layoutStyle, LAYOUT_KEYS, LAYOUT_LABELS), false);
+        menuLayout.setOnItemClickListener((parent, v1, pos, id) -> {
+            workingModel.layoutStyle = LAYOUT_KEYS[pos];
+            previewView.setConfig(bgConfig, workingModel);
         });
 
-        // Browse Visual Layout Cards Button
         view.findViewById(R.id.btnBrowseLayouts).setOnClickListener(v -> {
             LayoutPickerBottomSheet sheet = new LayoutPickerBottomSheet();
-            sheet.setSelectedKey(model.layoutStyle);
-            sheet.setBaseModel(model);
-            sheet.setListener((key, name) -> {
-                model.layoutStyle = key;
-                menuLayoutStyle.setText(name, false);
-                refreshPreview.run();
+            sheet.setSelectedKey(workingModel.layoutStyle);
+            sheet.setBaseModel(workingModel);
+            sheet.setListener((layoutKey, layoutName) -> {
+                workingModel.layoutStyle = layoutKey;
+                menuLayout.setText(labelForKey(layoutKey, LAYOUT_KEYS, LAYOUT_LABELS), false);
+                previewView.setConfig(bgConfig, workingModel);
             });
             sheet.show(activity.getSupportFragmentManager(), "layout_picker");
         });
 
-        // 6. Animation Style Dropdown Menu (5 Animation Transitions with Previews)
-        List<SelectionItem> animItems = new ArrayList<>();
-        animItems.add(new SelectionItem(CounterModel.ANIM_ROLL, "Rolling Digits", "Odometer roll with staggered ones-first delay", "Odometer", R.drawable.ic_anim_roll));
-        animItems.add(new SelectionItem(CounterModel.ANIM_FLIP, "Flip Clock", "3D vertical card fold top-down", "Mechanical", R.drawable.ic_anim_flip));
-        animItems.add(new SelectionItem(CounterModel.ANIM_FADE_SCALE, "Pop Scale", "Pulse zoom & alpha bloom transition", "Bloom", R.drawable.ic_anim_pop));
-        animItems.add(new SelectionItem(CounterModel.ANIM_SLIDE_HORIZ, "Horizontal Sweep", "Slot-clipped left-to-right slide", "Slide", R.drawable.ic_anim_slide));
-        animItems.add(new SelectionItem(CounterModel.ANIM_NONE, "Instant Snap", "Zero-latency instantaneous jump", "Static", R.drawable.ic_anim_snap));
+        // Transition animation dropdown
+        AutoCompleteTextView menuAnim = view.findViewById(R.id.menuAnimationStyle);
+        ArrayAdapter<String> animAdapter = new ArrayAdapter<>(activity, R.layout.item_dropdown_preview, ANIM_LABELS);
+        menuAnim.setAdapter(animAdapter);
+        menuAnim.setText(labelForKey(workingModel.animationStyle, ANIM_KEYS, ANIM_LABELS), false);
+        menuAnim.setOnItemClickListener((parent, v1, pos, id) -> {
+            workingModel.animationStyle = ANIM_KEYS[pos];
+            previewView.forceTestAnimation();
+        });
 
-        AutoCompleteTextView menuAnimationStyle = view.findViewById(R.id.menuAnimationStyle);
-        SelectionAdapter animAdapter = new SelectionAdapter(activity, animItems);
-        menuAnimationStyle.setAdapter(animAdapter);
-
-        int currentAnimIndex = 0;
-        for (int i = 0; i < animItems.size(); i++) {
-            if (animItems.get(i).key.equalsIgnoreCase(model.animationStyle)) {
-                currentAnimIndex = i;
-                break;
+        // Placement presets
+        AutoCompleteTextView menuPos = view.findViewById(R.id.menuPositionPreset);
+        ArrayAdapter<String> posAdapter = new ArrayAdapter<>(activity, R.layout.item_dropdown_preview, POS_LABELS);
+        menuPos.setAdapter(posAdapter);
+        int closestPos = 1;
+        float bestDist = Float.MAX_VALUE;
+        for (int i = 0; i < POS_Y_VALUES.length; i++) {
+            float d = Math.abs(workingModel.yOffset - POS_Y_VALUES[i]);
+            if (d < bestDist) {
+                bestDist = d;
+                closestPos = i;
             }
         }
-        menuAnimationStyle.setText(animItems.get(currentAnimIndex).title, false);
-        menuAnimationStyle.setOnItemClickListener((parent, v, pos, id) -> {
-            model.animationStyle = animItems.get(pos).key;
-            refreshPreview.run();
+        menuPos.setText(POS_LABELS[closestPos], false);
+        menuPos.setOnItemClickListener((parent, v1, pos, id) -> {
+            workingModel.xOffset = 0.5f;
+            workingModel.yOffset = POS_Y_VALUES[pos];
         });
 
-        // 7. Position Preset Dropdown Menu (7 Positions with Phone Mockup Previews)
-        List<SelectionItem> presetItems = new ArrayList<>();
-        presetItems.add(SelectionItem.forPosition("center", "Center On Screen", "X: 50% • Y: 50%", 0.5f, 0.5f));
-        presetItems.add(SelectionItem.forPosition("top_center", "Top Center", "X: 50% • Y: 22%", 0.5f, 0.22f));
-        presetItems.add(SelectionItem.forPosition("bottom_center", "Bottom Center", "X: 50% • Y: 78%", 0.5f, 0.78f));
-        presetItems.add(SelectionItem.forPosition("top_left", "Top Left", "X: 25% • Y: 22%", 0.25f, 0.22f));
-        presetItems.add(SelectionItem.forPosition("top_right", "Top Right", "X: 75% • Y: 22%", 0.75f, 0.22f));
-        presetItems.add(SelectionItem.forPosition("bottom_left", "Bottom Left", "X: 25% • Y: 78%", 0.25f, 0.78f));
-        presetItems.add(SelectionItem.forPosition("bottom_right", "Bottom Right", "X: 75% • Y: 78%", 0.75f, 0.78f));
-
-        AutoCompleteTextView menuPositionPreset = view.findViewById(R.id.menuPositionPreset);
-        SelectionAdapter presetAdapter = new SelectionAdapter(activity, presetItems);
-        menuPositionPreset.setAdapter(presetAdapter);
-        menuPositionPreset.setText(presetItems.get(0).title, false);
-        menuPositionPreset.setOnItemClickListener((parent, v, pos, id) -> {
-            SelectionItem sel = presetItems.get(pos);
-            model.xOffset = sel.posX;
-            model.yOffset = sel.posY;
-            refreshPreview.run();
-        });
-
-        // 8. Font Selection Button
+        // Font selector
         MaterialButton btnFont = view.findViewById(R.id.btnSelectFont);
-        Typeface initialTf = FontManager.getInstance().getTypeface(model.fontFamily);
-        if (initialTf != null) {
-            btnFont.setTypeface(initialTf);
-        }
-        btnFont.setText("Typography Font: " + model.fontFamily);
+        FontManager.FontItem initialFont = FontManager.getInstance().getFontItem(workingModel.fontFamily);
+        btnFont.setText("Typography: " + (initialFont != null ? initialFont.name : workingModel.fontFamily));
         btnFont.setOnClickListener(v -> {
             FontPickerBottomSheet sheet = new FontPickerBottomSheet();
-            sheet.setSelectedFont(model.fontFamily);
-            sheet.setCurrentTitle(model.title != null && !model.title.trim().isEmpty() ? model.title : "Event Title");
-            sheet.setListener((fontKey, fontName) -> {
-                model.fontFamily = fontKey;
-                btnFont.setText("Typography Font: " + fontName);
-                Typeface tf = FontManager.getInstance().getTypeface(fontKey);
-                if (tf != null) {
-                    btnFont.setTypeface(tf);
-                }
-                refreshPreview.run();
+            sheet.setSelectedFont(workingModel.fontFamily);
+            sheet.setCurrentTitle(workingModel.title);
+            sheet.setListener((fontKey, fontDisplayName) -> {
+                workingModel.fontFamily = fontKey;
+                btnFont.setText("Typography: " + fontDisplayName);
+                previewView.setConfig(bgConfig, workingModel);
             });
             sheet.show(activity.getSupportFragmentManager(), "font_picker");
         });
 
-        // 9. Color Format Dropdown & Controls (with Gradient Swatch Previews)
-        List<SelectionItem> colorFormatItems = new ArrayList<>();
-        colorFormatItems.add(SelectionItem.forSwatch("linear", "Linear Gradient", "Dual-color directional blend", Color.parseColor("#00E5FF"), Color.parseColor("#6366F1"), GradientConfig.TYPE_LINEAR));
-        colorFormatItems.add(SelectionItem.forSwatch("radial", "Radial Gradient", "Center-out circular bloom", Color.parseColor("#21C998"), Color.parseColor("#06B6D4"), GradientConfig.TYPE_RADIAL));
-        colorFormatItems.add(SelectionItem.forSwatch("sweep", "Sweep Gradient", "Conical 360° circular sweep", Color.parseColor("#F59E0B"), Color.parseColor("#EC4899"), GradientConfig.TYPE_SWEEP));
-        colorFormatItems.add(SelectionItem.forSwatch("solid", "Solid Color", "Uniform single color fill", Color.parseColor("#21C998"), 0, GradientConfig.TYPE_SOLID));
-
+        // Digit Color Format (Solid vs Gradient)
         AutoCompleteTextView menuColorFormat = view.findViewById(R.id.menuColorFormat);
-        SelectionAdapter colorFormatAdapter = new SelectionAdapter(activity, colorFormatItems);
-        menuColorFormat.setAdapter(colorFormatAdapter);
-
-        LinearLayout layoutGrad = view.findViewById(R.id.layoutCountGradientOptions);
-        MaterialButton btnSolid = view.findViewById(R.id.btnSolidCountColor);
+        MaterialButton btnSolidColor = view.findViewById(R.id.btnSolidCountColor);
+        LinearLayout layoutGradOptions = view.findViewById(R.id.layoutCountGradientOptions);
         TextView tvGradAngle = view.findViewById(R.id.tvCountGradAngle);
         Slider sliderGradAngle = view.findViewById(R.id.sliderCountGradAngle);
         MaterialButton btnStartColor = view.findViewById(R.id.btnCountStartColor);
         MaterialButton btnEndColor = view.findViewById(R.id.btnCountEndColor);
 
-        if (model.countGradient == null) {
-            model.countGradient = new GradientConfig(true, GradientConfig.TYPE_LINEAR, 45, Color.parseColor("#00E5FF"), Color.parseColor("#6366F1"));
-        }
+        ArrayAdapter<String> colorFmtAdapter = new ArrayAdapter<>(activity, R.layout.item_dropdown_preview, COLOR_FORMAT_LABELS);
+        menuColorFormat.setAdapter(colorFmtAdapter);
 
-        // Determine initial format selection
-        if (!model.countGradient.enabled) {
-            menuColorFormat.setText(colorFormatItems.get(3).title, false);
-            layoutGrad.setVisibility(View.GONE);
-            btnSolid.setVisibility(View.VISIBLE);
-            btnSolid.setBackgroundColor(model.countColor);
-        } else if (GradientConfig.TYPE_RADIAL.equals(model.countGradient.type)) {
-            menuColorFormat.setText(colorFormatItems.get(1).title, false);
-            layoutGrad.setVisibility(View.VISIBLE);
-            sliderGradAngle.setVisibility(View.GONE);
-            tvGradAngle.setVisibility(View.GONE);
-            btnSolid.setVisibility(View.GONE);
-        } else if (GradientConfig.TYPE_SWEEP.equals(model.countGradient.type)) {
-            menuColorFormat.setText(colorFormatItems.get(2).title, false);
-            layoutGrad.setVisibility(View.VISIBLE);
-            sliderGradAngle.setVisibility(View.GONE);
-            tvGradAngle.setVisibility(View.GONE);
-            btnSolid.setVisibility(View.GONE);
-        } else {
-            menuColorFormat.setText(colorFormatItems.get(0).title, false);
-            layoutGrad.setVisibility(View.VISIBLE);
-            sliderGradAngle.setVisibility(View.VISIBLE);
-            tvGradAngle.setVisibility(View.VISIBLE);
-            btnSolid.setVisibility(View.GONE);
-        }
+        Runnable syncDigitColorUi = () -> {
+            boolean useGrad = workingModel.countGradient != null && workingModel.countGradient.enabled;
+            menuColorFormat.setText(COLOR_FORMAT_LABELS[useGrad ? 1 : 0], false);
+            btnSolidColor.setVisibility(useGrad ? View.GONE : View.VISIBLE);
+            layoutGradOptions.setVisibility(useGrad ? View.VISIBLE : View.GONE);
 
-        btnStartColor.setBackgroundColor(model.countGradient.startColor);
-        btnEndColor.setBackgroundColor(model.countGradient.endColor);
-        sliderGradAngle.setValue(model.countGradient.angle);
-        tvGradAngle.setText("Gradient Angle: " + model.countGradient.angle + "°");
-
-        menuColorFormat.setOnItemClickListener((parent, v, pos, id) -> {
-            if (pos == 0) { // Linear
-                model.countGradient.enabled = true;
-                model.countGradient.type = GradientConfig.TYPE_LINEAR;
-                layoutGrad.setVisibility(View.VISIBLE);
-                sliderGradAngle.setVisibility(View.VISIBLE);
-                tvGradAngle.setVisibility(View.VISIBLE);
-                btnSolid.setVisibility(View.GONE);
-            } else if (pos == 1) { // Radial
-                model.countGradient.enabled = true;
-                model.countGradient.type = GradientConfig.TYPE_RADIAL;
-                layoutGrad.setVisibility(View.VISIBLE);
-                sliderGradAngle.setVisibility(View.GONE);
-                tvGradAngle.setVisibility(View.GONE);
-                btnSolid.setVisibility(View.GONE);
-            } else if (pos == 2) { // Sweep
-                model.countGradient.enabled = true;
-                model.countGradient.type = GradientConfig.TYPE_SWEEP;
-                layoutGrad.setVisibility(View.VISIBLE);
-                sliderGradAngle.setVisibility(View.GONE);
-                tvGradAngle.setVisibility(View.GONE);
-                btnSolid.setVisibility(View.GONE);
-            } else { // Solid Color
-                model.countGradient.enabled = false;
-                layoutGrad.setVisibility(View.GONE);
-                btnSolid.setVisibility(View.VISIBLE);
-                btnSolid.setBackgroundColor(model.countColor);
+            applySwatchButton(activity, btnSolidColor, workingModel.countColor, "Solid Digit Color");
+            if (workingModel.countGradient != null) {
+                int snapped = Math.max(0, Math.min(360, Math.round(workingModel.countGradient.angle / 15f) * 15));
+                workingModel.countGradient.angle = snapped;
+                sliderGradAngle.setValue(snapped);
+                tvGradAngle.setText("Gradient Angle: " + snapped + "°");
+                applySwatchButton(activity, btnStartColor, workingModel.countGradient.startColor, "Start");
+                applySwatchButton(activity, btnEndColor, workingModel.countGradient.endColor, "End");
             }
-            refreshPreview.run();
+        };
+        syncDigitColorUi.run();
+
+        menuColorFormat.setOnItemClickListener((parent, v1, pos, id) -> {
+            if (workingModel.countGradient == null) {
+                workingModel.countGradient = new GradientConfig(false, GradientConfig.TYPE_LINEAR, 135, workingModel.countColor, Color.parseColor("#38BDF8"));
+            }
+            workingModel.countGradient.enabled = (pos == 1);
+            syncDigitColorUi.run();
+            previewView.setConfig(bgConfig, workingModel);
         });
 
-        sliderGradAngle.addOnChangeListener((slider, val, fromUser) -> {
-            int angle = (int) val;
-            model.countGradient.angle = angle;
-            tvGradAngle.setText("Gradient Angle: " + angle + "°");
-            refreshPreview.run();
+        btnSolidColor.setOnClickListener(v ->
+                ColorPickerDialog.show(activity, "Solid Digit Color", workingModel.countColor, color -> {
+                    workingModel.countColor = color;
+                    syncDigitColorUi.run();
+                    previewView.setConfig(bgConfig, workingModel);
+                }));
+
+        sliderGradAngle.addOnChangeListener((slider, value, fromUser) -> {
+            if (!fromUser || workingModel.countGradient == null) return;
+            workingModel.countGradient.angle = Math.round(value);
+            tvGradAngle.setText("Gradient Angle: " + workingModel.countGradient.angle + "°");
+            previewView.setConfig(bgConfig, workingModel);
         });
 
-        btnStartColor.setOnClickListener(v -> {
-            ColorPickerDialog.show(activity, "Start Gradient Color", model.countGradient.startColor, color -> {
-                model.countGradient.startColor = color;
-                btnStartColor.setBackgroundColor(color);
-                refreshPreview.run();
-            });
-        });
+        btnStartColor.setOnClickListener(v ->
+                ColorPickerDialog.show(activity, "Gradient Start Color", workingModel.countGradient.startColor, color -> {
+                    workingModel.countGradient.startColor = color;
+                    syncDigitColorUi.run();
+                    previewView.setConfig(bgConfig, workingModel);
+                }));
 
-        btnEndColor.setOnClickListener(v -> {
-            ColorPickerDialog.show(activity, "End Gradient Color", model.countGradient.endColor, color -> {
-                model.countGradient.endColor = color;
-                btnEndColor.setBackgroundColor(color);
-                refreshPreview.run();
-            });
-        });
+        btnEndColor.setOnClickListener(v ->
+                ColorPickerDialog.show(activity, "Gradient End Color", workingModel.countGradient.endColor, color -> {
+                    workingModel.countGradient.endColor = color;
+                    syncDigitColorUi.run();
+                    previewView.setConfig(bgConfig, workingModel);
+                }));
 
-        btnSolid.setOnClickListener(v -> {
-            ColorPickerDialog.show(activity, "Digit Solid Color", model.countColor, color -> {
-                model.countColor = color;
-                btnSolid.setBackgroundColor(color);
-                refreshPreview.run();
-            });
-        });
+        MaterialCheckBox cbActive = view.findViewById(R.id.cbSetActiveWallpaper);
+        cbActive.setChecked(existingCounter == null || existingCounter.isVisibleOnWallpaper);
 
-        // 10. Cancel & Save
-        com.google.android.material.checkbox.MaterialCheckBox cbSetActive = view.findViewById(R.id.cbSetActiveWallpaper);
-        if (cbSetActive != null) {
-            cbSetActive.setChecked(model.isVisibleOnWallpaper || existingCounter == null);
-        }
-
+        view.findViewById(R.id.btnCloseDialog).setOnClickListener(v -> dialog.dismiss());
         view.findViewById(R.id.btnCancel).setOnClickListener(v -> dialog.dismiss());
         view.findViewById(R.id.btnSave).setOnClickListener(v -> {
-            String title = inputTitle.getText() != null ? inputTitle.getText().toString().trim() : "";
-            model.title = title.isEmpty() ? "Counter" : title;
-            boolean makeActive = cbSetActive != null && cbSetActive.isChecked();
-            model.isVisibleOnWallpaper = makeActive;
-            if (makeActive) {
-                WallpaperConfig wc = WallpaperRepository.getInstance(activity).getConfig();
-                if (!wc.showCountersOnWallpaper) {
-                    wc.showCountersOnWallpaper = true;
-                    WallpaperRepository.getInstance(activity).saveConfig(wc);
-                }
+            String titleStr = inputTitle.getText() != null ? inputTitle.getText().toString().trim() : "";
+            if (titleStr.isEmpty()) {
+                titleStr = "Untitled Event";
             }
-            CounterRepository.getInstance(activity).saveCounter(model);
-            if (listener != null) listener.onSave(model);
+            workingModel.title = titleStr;
+            workingModel.isVisibleOnWallpaper = cbActive.isChecked();
+            if (listener != null) {
+                listener.onSave(workingModel);
+            }
+            Toast.makeText(activity, "Counter saved", Toast.LENGTH_SHORT).show();
             dialog.dismiss();
         });
 
-        dialog.setOnShowListener(d -> editorPreview.startTicking());
-        dialog.setOnDismissListener(d -> editorPreview.stopTicking());
         dialog.show();
     }
 
-    private static void updateEmojiButtonLabel(MaterialButton btn, String emoji, boolean showEmoji) {
-        if (!showEmoji || emoji == null || emoji.trim().isEmpty()) {
-            btn.setText("🚫  None");
-        } else {
-            btn.setText(emoji + "  Change");
+    private static String labelForKey(String key, String[] keys, String[] labels) {
+        if (key != null) {
+            for (int i = 0; i < keys.length; i++) {
+                if (keys[i].equals(key)) return labels[i];
+            }
         }
+        return labels[0];
+    }
+
+    private static void applyModeToggleStyle(AppCompatActivity activity, MaterialButton btn, boolean active) {
+        if (active) {
+            btn.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.primary)));
+            btn.setTextColor(ContextCompat.getColor(activity, R.color.bg_dark));
+            btn.setStrokeWidth(0);
+        } else {
+            btn.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.bg_surface_elevated)));
+            btn.setTextColor(ContextCompat.getColor(activity, R.color.text_secondary));
+            btn.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.border_card)));
+            btn.setStrokeWidth(Math.max(1, (int) activity.getResources().getDisplayMetrics().density));
+        }
+    }
+
+    private static void applySwatchButton(AppCompatActivity activity, MaterialButton btn, int color, String label) {
+        btn.setBackgroundTintList(ColorStateList.valueOf(color));
+        double lum = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0;
+        btn.setTextColor(lum > 0.58 ? Color.parseColor("#080A0F") : Color.parseColor("#F8FAFC"));
+        btn.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.glass_border)));
+        btn.setStrokeWidth(Math.max(1, (int) activity.getResources().getDisplayMetrics().density));
+        btn.setText(label);
     }
 }

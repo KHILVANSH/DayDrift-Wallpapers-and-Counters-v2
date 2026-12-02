@@ -1,33 +1,48 @@
 package com.daydrift.app.ui;
 
 import android.Manifest;
+import android.app.ActivityOptions;
+import android.app.WallpaperInfo;
 import android.app.WallpaperManager;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.util.DisplayMetrics;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.KeyEvent;
 import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
-import android.widget.AutoCompleteTextView;
-import android.widget.FrameLayout;
+import android.view.inputmethod.EditorInfo;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.activity.EdgeToEdge;
+import androidx.activity.OnBackPressedCallback;
+import androidx.activity.SystemBarStyle;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+
 import com.daydrift.app.R;
 import com.daydrift.app.data.CounterRepository;
 import com.daydrift.app.data.UnsplashService;
@@ -36,1016 +51,1463 @@ import com.daydrift.app.data.WallpaperRepository;
 import com.daydrift.app.model.CounterModel;
 import com.daydrift.app.model.GradientConfig;
 import com.daydrift.app.model.WallpaperConfig;
+import com.daydrift.app.render.GLMotionTextureView;
 import com.daydrift.app.service.DayDriftWallpaperService;
+import com.daydrift.app.util.RefreshRateHelper;
+import com.daydrift.app.util.VideoSanitizer;
 import com.daydrift.app.view.LiveWallpaperPreviewView;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
-import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.android.material.textfield.TextInputEditText;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
-    private CounterRepository counterRepo;
+
     private WallpaperRepository wallpaperRepo;
+    private CounterRepository counterRepo;
     private UnsplashService unsplashService;
-    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private UpdateManager updateManager;
+    private final ExecutorService bgExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    private CounterAdapter counterAdapter;
-    private UnsplashAdapter unsplashAdapter;
-
+    // Navigation & Containers
     private View containerCounters;
-    private View containerStudio;
-    private MaterialButton tabCounters;
-    private MaterialButton tabStudio;
+    private ScrollView containerStudio;
+    private ScrollView containerSettings;
+    private BottomNavigationView bottomNavigation;
+    private int currentTabId = R.id.nav_counters;
 
+    // Header
+    private TextView tvHeaderHzBadge;
+    private TextView tvHeaderSubtitle;
+    private MaterialButton btnApplyWallpaper;
+
+    // Tab 1: Counters
+    private View dotSummaryStatus;
+    private TextView tvSummaryMode;
+    private TextView tvSummarySub;
+    private RecyclerView recyclerCounters;
+    private LinearLayout emptyCountersState;
+    private CounterAdapter counterAdapter;
+
+    // Tab 2: Studio Preview & Unsaved Bar
+    private GLMotionTextureView studioMotionView;
     private TextureView studioVideoTextureView;
     private LiveWallpaperPreviewView studioPreviewView;
     private MaterialButton btnToggleTouchLock;
     private LinearLayout barUnsavedChanges;
-    private LinearLayout panelGradientControls;
-    private MaterialButton btnPickSolidColor;
-    private LinearLayout panelUnsplash;
-    private LinearLayout panelVideo;
-    private TextView tvVideoStatus;
-    private SwitchMaterial switchRestartVideoOnWake;
-    private SwitchMaterial switchCountersTabMaster;
-    private SwitchMaterial switchStudioMasterShowCounters;
-    private TextView tvMasterCounterStatus;
+    private MaterialSwitch switchStudioMasterShowCounters;
     private TextView tvStudioMasterCounterStatus;
-    private boolean isUpdatingMasterToggle = false;
 
-    // Studio Working Copy (DRAFT STATE - NEVER SAVED UNTIL USER CLICKS SAVE BUTTON)
-    private WallpaperConfig workingWallpaperConfig;
-    private CounterModel workingCounterModel;
-    private boolean isTouchLocked = true;
-    private boolean hasUnsavedChanges = false;
+    // Studio Mode Buttons & Panels
+    private MaterialButton btnModeMotion, btnModeGradient, btnModeSolid, btnModePhoto, btnModeUnsplash, btnModeVideo;
+    private LinearLayout panelMotionControls, panelGradientControls, panelSolidControls, panelPhotoControls, panelUnsplash, panelVideo;
 
-    private MediaPlayer studioMediaPlayer;
-    private Surface studioVideoSurface;
+    // Motion Shader Controls
+    private MaterialButton sceneAurora, sceneLiquid, sceneStarfield, sceneNeonWave, scenePrismOrbit;
+    private TextView tvMotionSpeedVal;
+    private Slider sliderMotionSpeed;
+    private MaterialButton btnMotionPrimaryColor, btnMotionAccentColor;
 
-    private ActivityResultLauncher<String> photoPickerLauncher;
-    private ActivityResultLauncher<String> videoPickerLauncher;
-    private ActivityResultLauncher<String> notificationPermissionLauncher;
+    // Gradient Controls
+    private MaterialButton btnGradLinear, btnGradRadial, btnGradSweep;
+    private LinearLayout layoutGradAngleGroup;
+    private TextView tvBgAngle;
+    private Slider sliderBgAngle;
+    private MaterialButton chipAngle0, chipAngle45, chipAngle90, chipAngle135, chipAngle180, chipAngle270;
+    private MaterialButton btnBgStartColor, btnBgEndColor, btnSwapBgGradient;
+
+    // Solid & Photo & Video & Unsplash
+    private MaterialButton btnPickSolidColor;
+    private TextView tvPhotoStatus;
+    private TextInputEditText inputUnsplashQuery;
+    private RecyclerView recyclerUnsplash;
+    private UnsplashAdapter unsplashAdapter;
+    private TextView tvVideoStatus;
+    private MaterialButton btnPlayPauseVideo;
+    private MaterialSwitch switchRestartVideoOnWake;
+
+    // Finishing Effects
+    private TextView tvBgDimValue;
+    private Slider sliderBgDim;
+    private LinearLayout layoutBlurControls;
+    private TextView tvBgBlurValue;
+    private Slider sliderBgBlur;
+
+    // Tab 3: Settings
+    private TextView tvHardwareRefreshBadge;
+    private MaterialButton btnFpsAuto, btnFps60, btnFps90, btnFps120;
+    private MaterialSwitch switchAdaptiveRefresh, switchParallax, switchAutoCheckUpdates;
+    private TextView tvSystemWallpaperState;
+    private TextView tvCacheSizeStatus;
+    private TextView tvAppVersion;
+
+    // Working state
+    private WallpaperConfig draftConfig;
+    private boolean isBindingUi = false;
+    private boolean isPreviewTouchLocked = true;
+    private boolean isUnsplashSubMode = false;
+
+    // Video studio preview playback
+    private MediaPlayer previewMediaPlayer;
+    private Surface previewVideoSurface;
+    private String currentVideoPathLoaded = null;
+    private boolean isPreviewVideoPaused = false;
+
+    // Periodic 1Hz counter card refresh
+    private final Runnable liveCounterTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (currentTabId == R.id.nav_counters && counterAdapter != null) {
+                counterAdapter.updateLiveDisplays(recyclerCounters);
+            }
+            mainHandler.postDelayed(this, 1000L);
+        }
+    };
+
+    // Debounced counter transform persistence
+    private CounterModel pendingTransformSave;
+    private final Runnable debouncedSaveTransform = () -> {
+        if (pendingTransformSave != null) {
+            counterRepo.saveCounter(pendingTransformSave);
+            pendingTransformSave = null;
+        }
+    };
+
+    private final Runnable repoChangeListener = () -> mainHandler.post(this::onRepositoriesChanged);
+
+    // Media Pickers (Zero-permission Android Photo Picker)
+    private ActivityResultLauncher<PickVisualMediaRequest> pickImageLauncher;
+    private ActivityResultLauncher<PickVisualMediaRequest> pickVideoLauncher;
+    private ActivityResultLauncher<String> requestNotificationPermLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        EdgeToEdge.enable(this,
+                SystemBarStyle.dark(Color.TRANSPARENT),
+                SystemBarStyle.dark(Color.TRANSPARENT));
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        // Proper Edge-to-Edge System Window Insets handling for status bar & gesture navigation
-        View root = findViewById(R.id.rootMainLayout);
-        if (root != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
-                androidx.core.graphics.Insets insets = windowInsets.getInsets(
-                    androidx.core.view.WindowInsetsCompat.Type.systemBars()
-                );
-                v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-                return androidx.core.view.WindowInsetsCompat.CONSUMED;
-            });
-        }
-
-        counterRepo = CounterRepository.getInstance(this);
         wallpaperRepo = WallpaperRepository.getInstance(this);
+        counterRepo = CounterRepository.getInstance(this);
         unsplashService = new UnsplashService();
+        updateManager = new UpdateManager();
+        draftConfig = wallpaperRepo.getConfigSnapshot();
 
-        initPickers();
-        initViews();
-        loadCounters();
-        initStudioDraft();
-        updateMasterToggleViews(wallpaperRepo.getConfig().showCountersOnWallpaper);
+        registerActivityLaunchers();
+        bindViews();
+        setupInsetsAndBackNavigation();
+        setupCountersTab();
+        setupStudioTab();
+        setupSettingsTab();
+        setupBottomNavigation();
 
-        counterRepo.addChangeListener(() -> runOnUiThread(this::loadCounters));
-        wallpaperRepo.addChangeListener(() -> runOnUiThread(() -> {
-            if (!hasUnsavedChanges) {
-                initStudioDraft();
-            }
-        }));
+        counterRepo.addChangeListener(repoChangeListener);
+        wallpaperRepo.addChangeListener(repoChangeListener);
 
-        // Request Notification permission on Android 13+ (API 33+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
-            }
+        refreshCountersList();
+        bindStudioFromConfig();
+        refreshSettingsUi();
+        refreshHeaderAndSummary();
+
+        handleIntentForUpdate(getIntent());
+        if (draftConfig.autoCheckUpdates) {
+            updateManager.checkSilentBackgroundUpdate(this);
         }
-
-        handleUpdateIntent(getIntent());
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
+    protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleUpdateIntent(intent);
+        handleIntentForUpdate(intent);
     }
 
-    private void handleUpdateIntent(Intent intent) {
-        if (intent != null && intent.getBooleanExtra(UpdateManager.EXTRA_SHOW_UPDATE_DIALOG, false)) {
-            String releaseName = intent.getStringExtra(UpdateManager.EXTRA_RELEASE_NAME);
-            String releaseTag = intent.getStringExtra(UpdateManager.EXTRA_RELEASE_TAG);
-            String releaseNotes = intent.getStringExtra(UpdateManager.EXTRA_RELEASE_NOTES);
-            String releaseUrl = intent.getStringExtra(UpdateManager.EXTRA_RELEASE_URL);
-            long releaseSize = intent.getLongExtra(UpdateManager.EXTRA_RELEASE_SIZE, 0);
-            if (releaseUrl != null && !releaseUrl.isEmpty()) {
-                new UpdateManager().showUpdateDialog(this, releaseName != null ? releaseName : releaseTag,
-                        releaseTag != null ? releaseTag : "Update", releaseNotes, releaseUrl, releaseSize);
+    private void handleIntentForUpdate(Intent intent) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra(UpdateManager.EXTRA_SHOW_UPDATE_DIALOG, false)) {
+            String tag = intent.getStringExtra(UpdateManager.EXTRA_RELEASE_TAG);
+            String name = intent.getStringExtra(UpdateManager.EXTRA_RELEASE_NAME);
+            String notes = intent.getStringExtra(UpdateManager.EXTRA_RELEASE_NOTES);
+            String url = intent.getStringExtra(UpdateManager.EXTRA_RELEASE_URL);
+            long size = intent.getLongExtra(UpdateManager.EXTRA_RELEASE_SIZE, 0);
+            intent.removeExtra(UpdateManager.EXTRA_SHOW_UPDATE_DIALOG);
+            if (url != null) {
+                updateManager.showUpdateDialog(this, name, tag, notes, url, size);
             }
         }
     }
 
-    private void initPickers() {
-        notificationPermissionLauncher = registerForActivityResult(
-                new ActivityResultContracts.RequestPermission(), isGranted -> {});
-        photoPickerLauncher = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-            if (uri != null) {
-                final InputStream in;
-                try {
-                    in = getContentResolver().openInputStream(uri);
-                } catch (Exception e) {
-                    Toast.makeText(this, "Could not open photo: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                Toast.makeText(this, "Importing photo...", Toast.LENGTH_SHORT).show();
-                ioExecutor.execute(() -> {
-                    cleanOldMediaFiles("photo_");
-                    String path = copyStreamToInternalStorage(in, "photo_" + System.currentTimeMillis() + ".jpg");
-                    if (path != null) {
-                        runOnUiThread(() -> {
-                            workingWallpaperConfig.backgroundType = WallpaperConfig.TYPE_IMAGE;
-                            workingWallpaperConfig.imageUri = path;
-                            markStudioChanged();
-                            updateStudioPreview();
-                            Toast.makeText(this, "Photo applied to draft! Click 'Save Changes' to confirm.", Toast.LENGTH_SHORT).show();
-                        });
+    private void registerActivityLaunchers() {
+        pickImageLauncher = registerForActivityResult(
+                new ActivityResultContracts.PickVisualMedia(),
+                uri -> {
+                    if (uri != null) {
+                        importPickedPhoto(uri);
                     }
                 });
-            }
-        });
 
-        videoPickerLauncher = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-            if (uri != null) {
-                final InputStream in;
-                try {
-                    in = getContentResolver().openInputStream(uri);
-                } catch (Exception e) {
-                    Toast.makeText(this, "Could not open video: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-                    return;
-                }
-
-                Toast.makeText(this, "Importing video... Please wait.", Toast.LENGTH_SHORT).show();
-                ioExecutor.execute(() -> {
-                    cleanOldMediaFiles("video_");
-                    String rawPath = copyStreamToInternalStorage(in, "video_" + System.currentTimeMillis() + ".mp4");
-                    if (rawPath != null) {
-                        String path = com.daydrift.app.util.VideoSanitizer.sanitizeVideo(this, rawPath);
-                        String details = extractVideoDetails(path);
-                        runOnUiThread(() -> {
-                            workingWallpaperConfig.backgroundType = WallpaperConfig.TYPE_VIDEO;
-                            workingWallpaperConfig.videoUri = path;
-                            tvVideoStatus.setText(details);
-                            markStudioChanged();
-                            updateStudioPreview();
-                            Toast.makeText(this, "Video ready! Click 'Save Changes' to apply as live wallpaper.", Toast.LENGTH_LONG).show();
-                        });
-                    } else {
-                        runOnUiThread(() -> Toast.makeText(this, "Failed to copy video to internal storage.", Toast.LENGTH_SHORT).show());
+        pickVideoLauncher = registerForActivityResult(
+                new ActivityResultContracts.PickVisualMedia(),
+                uri -> {
+                    if (uri != null) {
+                        importPickedVideo(uri);
                     }
                 });
-            }
-        });
+
+        requestNotificationPermLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestPermission(),
+                granted -> {
+                    // Notification alerts optional; in-app dialog still shows automatically
+                });
     }
 
-    private void cleanOldMediaFiles(String prefix) {
-        try {
-            WallpaperConfig savedConfig = wallpaperRepo != null ? wallpaperRepo.getConfig() : null;
-            String activeVideoPath = savedConfig != null ? savedConfig.videoUri : null;
-            String activeImagePath = savedConfig != null ? savedConfig.imageUri : null;
+    private void bindViews() {
+        tvHeaderHzBadge = findViewById(R.id.tvHeaderHzBadge);
+        tvHeaderSubtitle = findViewById(R.id.tvHeaderSubtitle);
+        btnApplyWallpaper = findViewById(R.id.btnApplyWallpaper);
 
-            File dir = new File(getFilesDir(), "user_media");
-            if (dir.exists() && dir.isDirectory()) {
-                File[] files = dir.listFiles((d, name) -> name.startsWith(prefix));
-                if (files != null) {
-                    for (File f : files) {
-                        String abs = f.getAbsolutePath();
-                        if (!abs.equals(activeVideoPath) && !abs.equals(activeImagePath)) {
-                            f.delete();
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private String copyStreamToInternalStorage(InputStream in, String destFilename) {
-        if (in == null) return null;
-        try {
-            File dir = new File(getFilesDir(), "user_media");
-            if (!dir.exists()) dir.mkdirs();
-            File dest = new File(dir, destFilename);
-            try (InputStream input = in;
-                 FileOutputStream out = new FileOutputStream(dest)) {
-                byte[] buffer = new byte[65536];
-                int len;
-                while ((len = input.read(buffer)) != -1) {
-                    out.write(buffer, 0, len);
-                }
-                out.flush();
-                if (dest.exists() && dest.length() > 0) {
-                    return dest.getAbsolutePath();
-                }
-                return null;
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-            return null;
-        }
-    }
-
-    private String extractVideoDetails(String path) {
-        try {
-            android.media.MediaMetadataRetriever mmr = new android.media.MediaMetadataRetriever();
-            File f = new File(path);
-            try (FileInputStream fis = new FileInputStream(f)) {
-                mmr.setDataSource(fis.getFD());
-            }
-            String durStr = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
-            String wStr = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
-            String hStr = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
-            try { mmr.release(); } catch (Exception ignored) {}
-            long durMs = durStr != null ? Long.parseLong(durStr) : 0;
-            long sec = durMs / 1000;
-            float mb = f.length() / (1024f * 1024f);
-            return String.format(java.util.Locale.getDefault(), "Video: %s×%s • %ds • %.1f MB (Auto-looping)",
-                    wStr != null ? wStr : "HD", hStr != null ? hStr : "", sec, mb);
-        } catch (Exception e) {
-            return "Video: Ready to play (Auto-looping)";
-        }
-    }
-
-    private void initViews() {
         containerCounters = findViewById(R.id.containerCounters);
         containerStudio = findViewById(R.id.containerStudio);
-        tabCounters = findViewById(R.id.tabCounters);
-        tabStudio = findViewById(R.id.tabStudio);
+        containerSettings = findViewById(R.id.containerSettings);
+        bottomNavigation = findViewById(R.id.bottomNavigation);
 
-        // Tab Switching
-        tabCounters.setOnClickListener(v -> switchTab(true));
-        tabStudio.setOnClickListener(v -> switchTab(false));
+        // Counters tab
+        dotSummaryStatus = findViewById(R.id.dotSummaryStatus);
+        tvSummaryMode = findViewById(R.id.tvSummaryMode);
+        tvSummarySub = findViewById(R.id.tvSummarySub);
+        recyclerCounters = findViewById(R.id.recyclerCounters);
+        emptyCountersState = findViewById(R.id.emptyCountersState);
 
-        // GitHub In-App Auto Update
-        View btnUpdates = findViewById(R.id.btnCheckUpdates);
-        btnUpdates.setOnClickListener(v -> {
-            new com.daydrift.app.data.UpdateManager().checkForUpdates(MainActivity.this, true);
+        // Studio tab
+        studioMotionView = findViewById(R.id.studioMotionView);
+        studioVideoTextureView = findViewById(R.id.studioVideoTextureView);
+        studioPreviewView = findViewById(R.id.studioPreviewView);
+        btnToggleTouchLock = findViewById(R.id.btnToggleTouchLock);
+        barUnsavedChanges = findViewById(R.id.barUnsavedChanges);
+        switchStudioMasterShowCounters = findViewById(R.id.switchStudioMasterShowCounters);
+        tvStudioMasterCounterStatus = findViewById(R.id.tvStudioMasterCounterStatus);
+
+        btnModeMotion = findViewById(R.id.btnModeMotion);
+        btnModeGradient = findViewById(R.id.btnModeGradient);
+        btnModeSolid = findViewById(R.id.btnModeSolid);
+        btnModePhoto = findViewById(R.id.btnModePhoto);
+        btnModeUnsplash = findViewById(R.id.btnModeUnsplash);
+        btnModeVideo = findViewById(R.id.btnModeVideo);
+
+        panelMotionControls = findViewById(R.id.panelMotionControls);
+        panelGradientControls = findViewById(R.id.panelGradientControls);
+        panelSolidControls = findViewById(R.id.panelSolidControls);
+        panelPhotoControls = findViewById(R.id.panelPhotoControls);
+        panelUnsplash = findViewById(R.id.panelUnsplash);
+        panelVideo = findViewById(R.id.panelVideo);
+
+        sceneAurora = findViewById(R.id.sceneAurora);
+        sceneLiquid = findViewById(R.id.sceneLiquid);
+        sceneStarfield = findViewById(R.id.sceneStarfield);
+        sceneNeonWave = findViewById(R.id.sceneNeonWave);
+        scenePrismOrbit = findViewById(R.id.scenePrismOrbit);
+        tvMotionSpeedVal = findViewById(R.id.tvMotionSpeedVal);
+        sliderMotionSpeed = findViewById(R.id.sliderMotionSpeed);
+        btnMotionPrimaryColor = findViewById(R.id.btnMotionPrimaryColor);
+        btnMotionAccentColor = findViewById(R.id.btnMotionAccentColor);
+
+        btnGradLinear = findViewById(R.id.btnGradLinear);
+        btnGradRadial = findViewById(R.id.btnGradRadial);
+        btnGradSweep = findViewById(R.id.btnGradSweep);
+        layoutGradAngleGroup = findViewById(R.id.layoutGradAngleGroup);
+        tvBgAngle = findViewById(R.id.tvBgAngle);
+        sliderBgAngle = findViewById(R.id.sliderBgAngle);
+        chipAngle0 = findViewById(R.id.chipAngle0);
+        chipAngle45 = findViewById(R.id.chipAngle45);
+        chipAngle90 = findViewById(R.id.chipAngle90);
+        chipAngle135 = findViewById(R.id.chipAngle135);
+        chipAngle180 = findViewById(R.id.chipAngle180);
+        chipAngle270 = findViewById(R.id.chipAngle270);
+        btnBgStartColor = findViewById(R.id.btnBgStartColor);
+        btnBgEndColor = findViewById(R.id.btnBgEndColor);
+        btnSwapBgGradient = findViewById(R.id.btnSwapBgGradient);
+
+        btnPickSolidColor = findViewById(R.id.btnPickSolidColor);
+        tvPhotoStatus = findViewById(R.id.tvPhotoStatus);
+        inputUnsplashQuery = findViewById(R.id.inputUnsplashQuery);
+        recyclerUnsplash = findViewById(R.id.recyclerUnsplash);
+        tvVideoStatus = findViewById(R.id.tvVideoStatus);
+        btnPlayPauseVideo = findViewById(R.id.btnPlayPauseVideo);
+        switchRestartVideoOnWake = findViewById(R.id.switchRestartVideoOnWake);
+
+        tvBgDimValue = findViewById(R.id.tvBgDimValue);
+        sliderBgDim = findViewById(R.id.sliderBgDim);
+        layoutBlurControls = findViewById(R.id.layoutBlurControls);
+        tvBgBlurValue = findViewById(R.id.tvBgBlurValue);
+        sliderBgBlur = findViewById(R.id.sliderBgBlur);
+
+        // Settings tab
+        tvHardwareRefreshBadge = findViewById(R.id.tvHardwareRefreshBadge);
+        btnFpsAuto = findViewById(R.id.btnFpsAuto);
+        btnFps60 = findViewById(R.id.btnFps60);
+        btnFps90 = findViewById(R.id.btnFps90);
+        btnFps120 = findViewById(R.id.btnFps120);
+        switchAdaptiveRefresh = findViewById(R.id.switchAdaptiveRefresh);
+        switchParallax = findViewById(R.id.switchParallax);
+        switchAutoCheckUpdates = findViewById(R.id.switchAutoCheckUpdates);
+        tvSystemWallpaperState = findViewById(R.id.tvSystemWallpaperState);
+        tvCacheSizeStatus = findViewById(R.id.tvCacheSizeStatus);
+        tvAppVersion = findViewById(R.id.tvAppVersion);
+    }
+
+    private void setupInsetsAndBackNavigation() {
+        View rootMain = findViewById(R.id.rootMainLayout);
+        View topBar = findViewById(R.id.topHeaderBar);
+        final int topBarBaseTop = topBar.getPaddingTop();
+        final int bottomNavBaseBottom = bottomNavigation.getPaddingBottom();
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootMain, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            topBar.setPadding(
+                    topBar.getPaddingLeft(),
+                    topBarBaseTop + bars.top,
+                    topBar.getPaddingRight(),
+                    topBar.getPaddingBottom());
+            bottomNavigation.setPadding(
+                    bottomNavigation.getPaddingLeft(),
+                    bottomNavigation.getPaddingTop(),
+                    bottomNavigation.getPaddingRight(),
+                    bottomNavBaseBottom + bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
         });
-        btnUpdates.setOnLongClickListener(v -> {
-            new com.daydrift.app.data.UpdateManager().showPatPromptDialog(MainActivity.this, "GitHub Personal Access Token (PAT)",
-                    "Configure your GitHub PAT for private repository auto-updates and release downloads:");
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (currentTabId != R.id.nav_counters) {
+                    bottomNavigation.setSelectedItemId(R.id.nav_counters);
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
+
+        btnApplyWallpaper.setOnClickListener(v -> applyLiveWallpaper());
+    }
+
+    private void setupBottomNavigation() {
+        bottomNavigation.setOnItemSelectedListener(item -> {
+            switchTab(item.getItemId());
             return true;
         });
-        // Background update check on startup
-        new com.daydrift.app.data.UpdateManager().checkForUpdates(MainActivity.this, false);
+    }
 
-        // Set Live Wallpaper Button
-        findViewById(R.id.btnApplyWallpaper).setOnClickListener(v -> {
-            if (hasUnsavedChanges) {
-                saveStudioChanges();
-            }
-            Intent intent = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
-            intent.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                new ComponentName(this, DayDriftWallpaperService.class));
-            startActivity(intent);
-        });
+    private void switchTab(int itemId) {
+        currentTabId = itemId;
+        containerCounters.setVisibility(itemId == R.id.nav_counters ? View.VISIBLE : View.GONE);
+        containerStudio.setVisibility(itemId == R.id.nav_studio ? View.VISIBLE : View.GONE);
+        containerSettings.setVisibility(itemId == R.id.nav_settings ? View.VISIBLE : View.GONE);
 
-        // Recycler Counters
-        RecyclerView rvCounters = findViewById(R.id.recyclerCounters);
-        rvCounters.setLayoutManager(new LinearLayoutManager(this));
-        counterAdapter = new CounterAdapter(this, new CounterAdapter.OnCounterActionListener() {
+        if (itemId == R.id.nav_studio) {
+            syncStudioPreviewSurface();
+        } else {
+            studioMotionView.setRunning(false);
+            pausePreviewVideo();
+        }
+
+        if (itemId == R.id.nav_settings) {
+            refreshSettingsUi();
+        }
+    }
+
+    // ---------------------------------------------------------
+    // TAB 1: COUNTERS
+    // ---------------------------------------------------------
+    private void setupCountersTab() {
+        recyclerCounters.setLayoutManager(new LinearLayoutManager(this));
+        counterAdapter = new CounterAdapter(new CounterAdapter.OnCounterActionListener() {
             @Override
             public void onEdit(CounterModel counter) {
-                CounterEditorDialog.show(MainActivity.this, counter, workingWallpaperConfig, c -> loadCounters());
+                CounterEditorDialog.show(MainActivity.this, counter, draftConfig, saved ->
+                        counterRepo.saveCounter(saved));
             }
 
             @Override
             public void onDelete(CounterModel counter) {
-                counterRepo.deleteCounter(counter.id);
-                loadCounters();
+                new MaterialAlertDialogBuilder(MainActivity.this, R.style.ThemeOverlay_DayDrift_AlertDialog)
+                        .setTitle("Delete Counter")
+                        .setMessage("Remove \"" + counter.title + "\" from your counters list?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete", (d, w) -> counterRepo.deleteCounter(counter.id))
+                        .show();
             }
 
             @Override
-            public void onSelectWallpaper(CounterModel counter) {
-                if (counter.isVisibleOnWallpaper) {
-                    Toast.makeText(MainActivity.this, "Active on wallpaper: " + counter.title, Toast.LENGTH_SHORT).show();
-                } else {
-                    counterRepo.setActiveWallpaperCounter(counter.id);
-                    WallpaperConfig config = wallpaperRepo.getConfig();
-                    if (!config.showCountersOnWallpaper) {
-                        config.showCountersOnWallpaper = true;
-                        wallpaperRepo.saveConfig(config);
-                        updateMasterToggleViews(true);
-                    }
-                    Toast.makeText(MainActivity.this, "✓ " + counter.title + " set as wallpaper counter!", Toast.LENGTH_SHORT).show();
-                    loadCounters();
-                    initStudioDraft();
-                }
+            public void onToggleWallpaper(CounterModel counter) {
+                counterRepo.toggleWallpaperCounter(counter.id);
             }
         });
-        rvCounters.setAdapter(counterAdapter);
+        recyclerCounters.setAdapter(counterAdapter);
 
-        // FAB New Counter
-        findViewById(R.id.fabNewCounter).setOnClickListener(v -> {
-            CounterEditorDialog.show(MainActivity.this, null, workingWallpaperConfig, c -> loadCounters());
+        ExtendedFloatingActionButton fabNew = findViewById(R.id.fabNewCounter);
+        fabNew.setOnClickListener(v ->
+                CounterEditorDialog.show(MainActivity.this, null, draftConfig, saved ->
+                        counterRepo.saveCounter(saved)));
+
+        findViewById(R.id.btnOpenStudioFromCounters).setOnClickListener(v ->
+                bottomNavigation.setSelectedItemId(R.id.nav_studio));
+    }
+
+    private void refreshCountersList() {
+        List<CounterModel> list = counterRepo.getAllCounters();
+        counterAdapter.submitList(list);
+        boolean isEmpty = list.isEmpty();
+        recyclerCounters.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+        emptyCountersState.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+    }
+
+    // ---------------------------------------------------------
+    // TAB 2: WALLPAPER STUDIO
+    // ---------------------------------------------------------
+    private void setupStudioTab() {
+        // Preview controls
+        studioPreviewView.setInteractive(!isPreviewTouchLocked);
+        studioPreviewView.setOnTransformChangeListener((x, y, scale, rot) -> {
+            CounterModel active = counterRepo.getActiveWallpaperCounter();
+            if (active != null) {
+                active.xOffset = x;
+                active.yOffset = y;
+                active.scale = scale;
+                active.rotation = rot;
+                pendingTransformSave = active;
+                mainHandler.removeCallbacks(debouncedSaveTransform);
+                mainHandler.postDelayed(debouncedSaveTransform, 250L);
+            }
         });
 
-        // Studio Preview Views
-        studioVideoTextureView = findViewById(R.id.studioVideoTextureView);
-        studioPreviewView = findViewById(R.id.studioPreviewView);
-        studioPreviewView.setPreviewMode(LiveWallpaperPreviewView.MODE_PHONE_MOCKUP);
-        btnToggleTouchLock = findViewById(R.id.btnToggleTouchLock);
-        barUnsavedChanges = findViewById(R.id.barUnsavedChanges);
-
-        // Dynamically size phoneMockupFrame to match the exact device screen aspect ratio
-        FrameLayout phoneMockupFrame = findViewById(R.id.phoneMockupFrame);
-        if (phoneMockupFrame != null) {
-            DisplayMetrics dm = getResources().getDisplayMetrics();
-            float screenRatio = (float) Math.max(dm.widthPixels, dm.heightPixels) / (float) Math.min(dm.widthPixels, dm.heightPixels);
-            int mockupHeightPx = (int) (440 * dm.density);
-            int mockupWidthPx = (int) (mockupHeightPx / screenRatio);
-            ViewGroup.LayoutParams lp = phoneMockupFrame.getLayoutParams();
-            if (lp != null) {
-                lp.width = mockupWidthPx;
-                lp.height = mockupHeightPx;
-                phoneMockupFrame.setLayoutParams(lp);
-            }
-        }
-
-        setupStudioVideoTexture();
-
-        // Start locked by default to prevent accidental touches
-        studioPreviewView.setInteractive(false);
-        btnToggleTouchLock.setText("🔒 Locked");
         btnToggleTouchLock.setOnClickListener(v -> {
-            isTouchLocked = !isTouchLocked;
-            studioPreviewView.setInteractive(!isTouchLocked);
-            btnToggleTouchLock.setText(isTouchLocked ? "🔒 Locked" : "🔓 Edit Mode");
-            btnToggleTouchLock.setTextColor(isTouchLocked ? getColor(R.color.text_secondary) : getColor(R.color.primary));
-            if (!isTouchLocked) {
-                Toast.makeText(this, "Interactive edit mode enabled. Drag or scale the counter.", Toast.LENGTH_SHORT).show();
-            }
+            isPreviewTouchLocked = !isPreviewTouchLocked;
+            updateTouchLockUi();
+        });
+        updateTouchLockUi();
+
+        findViewById(R.id.btnEnlargePreview).setOnClickListener(v -> openEnlargedPreview());
+
+        findViewById(R.id.btnSaveChanges).setOnClickListener(v -> {
+            wallpaperRepo.saveConfig(draftConfig);
+            updateUnsavedBarVisibility();
+            refreshHeaderAndSummary();
+            Toast.makeText(this, "Wallpaper configuration saved", Toast.LENGTH_SHORT).show();
         });
 
-        studioPreviewView.setOnTransformChangeListener((x, y, scale, rotation) -> {
-            if (!isTouchLocked) {
-                markStudioChanged();
-            }
+        findViewById(R.id.btnDiscardChanges).setOnClickListener(v -> {
+            draftConfig = wallpaperRepo.getConfigSnapshot();
+            isUnsplashSubMode = false;
+            bindStudioFromConfig();
+            Toast.makeText(this, "Draft edits discarded", Toast.LENGTH_SHORT).show();
         });
 
-        // Save & Discard Buttons (Action Bar)
-        findViewById(R.id.btnSaveChanges).setOnClickListener(v -> saveStudioChanges());
-        findViewById(R.id.btnDiscardChanges).setOnClickListener(v -> discardStudioChanges());
-
-        findViewById(R.id.btnEnlargePreview).setOnClickListener(v -> {
-            Intent intent = new Intent(this, EnlargedPreviewActivity.class);
-            if (workingWallpaperConfig != null) {
-                intent.putExtra(EnlargedPreviewActivity.EXTRA_CONFIG_JSON, workingWallpaperConfig.toJsonObject().toString());
-            }
-            if (workingCounterModel != null) {
-                intent.putExtra(EnlargedPreviewActivity.EXTRA_COUNTER_JSON, workingCounterModel.toJsonObject().toString());
-            }
-            startActivity(intent);
-            overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+        switchStudioMasterShowCounters.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isBindingUi) return;
+            draftConfig.showCountersOnWallpaper = isChecked;
+            updateMasterCounterStatusText(isChecked);
+            syncStudioPreviewSurface();
+            updateUnsavedBarVisibility();
         });
 
-        panelGradientControls = findViewById(R.id.panelGradientControls);
-        btnPickSolidColor = findViewById(R.id.btnPickSolidColor);
-        panelUnsplash = findViewById(R.id.panelUnsplash);
-        panelVideo = findViewById(R.id.panelVideo);
-        tvVideoStatus = findViewById(R.id.tvVideoStatus);
-        switchRestartVideoOnWake = findViewById(R.id.switchRestartVideoOnWake);
-        switchRestartVideoOnWake.setOnCheckedChangeListener((btn, isChecked) -> {
-            if (workingWallpaperConfig != null) {
-                workingWallpaperConfig.restartVideoOnScreenOn = isChecked;
-                markStudioChanged();
-            }
+        // Source Mode Buttons
+        btnModeMotion.setOnClickListener(v -> selectSourceMode(WallpaperConfig.TYPE_MOTION, false));
+        btnModeGradient.setOnClickListener(v -> selectSourceMode(WallpaperConfig.TYPE_GRADIENT, false));
+        btnModeSolid.setOnClickListener(v -> selectSourceMode(WallpaperConfig.TYPE_SOLID, false));
+        btnModePhoto.setOnClickListener(v -> selectSourceMode(WallpaperConfig.TYPE_IMAGE, false));
+        btnModeUnsplash.setOnClickListener(v -> selectSourceMode(WallpaperConfig.TYPE_IMAGE, true));
+        btnModeVideo.setOnClickListener(v -> selectSourceMode(WallpaperConfig.TYPE_VIDEO, false));
+
+        // Motion Shaders
+        setupMotionSceneButton(sceneAurora, WallpaperConfig.SCENE_AURORA);
+        setupMotionSceneButton(sceneLiquid, WallpaperConfig.SCENE_LIQUID);
+        setupMotionSceneButton(sceneStarfield, WallpaperConfig.SCENE_STARFIELD);
+        setupMotionSceneButton(sceneNeonWave, WallpaperConfig.SCENE_NEON_WAVE);
+        setupMotionSceneButton(scenePrismOrbit, WallpaperConfig.SCENE_PRISM_ORBIT);
+
+        sliderMotionSpeed.addOnChangeListener((slider, value, fromUser) -> {
+            if (!fromUser || isBindingUi) return;
+            draftConfig.motionSpeed = value;
+            tvMotionSpeedVal.setText(String.format(Locale.US, "%.2fx", value));
+            syncStudioPreviewSurface();
+            updateUnsavedBarVisibility();
         });
 
-        switchCountersTabMaster = findViewById(R.id.switchCountersTabMaster);
-        tvMasterCounterStatus = findViewById(R.id.tvMasterCounterStatus);
-        switchStudioMasterShowCounters = findViewById(R.id.switchStudioMasterShowCounters);
-        tvStudioMasterCounterStatus = findViewById(R.id.tvStudioMasterCounterStatus);
+        btnMotionPrimaryColor.setOnClickListener(v ->
+                ColorPickerDialog.show(this, "Shader Primary Color", draftConfig.motionPrimaryColor, color -> {
+                    draftConfig.motionPrimaryColor = color;
+                    applyColorSwatch(btnMotionPrimaryColor, color, "Primary");
+                    syncStudioPreviewSurface();
+                    updateUnsavedBarVisibility();
+                }));
 
-        if (switchCountersTabMaster != null) {
-            switchCountersTabMaster.setOnCheckedChangeListener((btn, isChecked) -> {
-                if (!isUpdatingMasterToggle) {
-                    setMasterCounterVisibility(isChecked);
-                }
-            });
-        }
+        btnMotionAccentColor.setOnClickListener(v ->
+                ColorPickerDialog.show(this, "Shader Accent Color", draftConfig.motionAccentColor, color -> {
+                    draftConfig.motionAccentColor = color;
+                    applyColorSwatch(btnMotionAccentColor, color, "Accent");
+                    syncStudioPreviewSurface();
+                    updateUnsavedBarVisibility();
+                }));
 
-        if (switchStudioMasterShowCounters != null) {
-            switchStudioMasterShowCounters.setOnCheckedChangeListener((btn, isChecked) -> {
-                if (!isUpdatingMasterToggle) {
-                    setMasterCounterVisibility(isChecked);
-                }
-            });
-        }
+        // Gradient Controls
+        btnGradLinear.setOnClickListener(v -> setGradientType(GradientConfig.TYPE_LINEAR));
+        btnGradRadial.setOnClickListener(v -> setGradientType(GradientConfig.TYPE_RADIAL));
+        btnGradSweep.setOnClickListener(v -> setGradientType(GradientConfig.TYPE_SWEEP));
 
-        // Background Dropdown Menu Selection with Visual Previews
-        List<com.daydrift.app.model.SelectionItem> bgMenuOptions = new java.util.ArrayList<>();
-        bgMenuOptions.add(new com.daydrift.app.model.SelectionItem("GRADIENT", "Gradient Wallpaper", "Dual-tone directional or radial blend", "Modern", R.drawable.ic_bg_gradient));
-        bgMenuOptions.add(new com.daydrift.app.model.SelectionItem("SOLID", "Solid Color", "Clean uniform AMOLED black or solid fill", "Simple", R.drawable.ic_bg_solid));
-        bgMenuOptions.add(new com.daydrift.app.model.SelectionItem("IMAGE", "My Photos (Gallery)", "High-resolution photo from device storage", "Local", R.drawable.ic_bg_gallery));
-        bgMenuOptions.add(new com.daydrift.app.model.SelectionItem("UNSPLASH", "Unsplash Wallpapers", "Millions of high-res online wallpapers", "Online", R.drawable.ic_bg_unsplash));
-        bgMenuOptions.add(new com.daydrift.app.model.SelectionItem("VIDEO", "Video Live Wallpaper", "Smooth looping MP4 / MKV video wallpaper", "Live", R.drawable.ic_bg_video));
-
-        AutoCompleteTextView menuBg = findViewById(R.id.menuBackgroundType);
-        SelectionAdapter bgMenuAdapter = new SelectionAdapter(this, bgMenuOptions);
-        menuBg.setAdapter(bgMenuAdapter);
-        menuBg.setText(bgMenuOptions.get(0).title, false);
-
-        menuBg.setOnItemClickListener((parent, v, pos, id) -> {
-            switch (pos) {
-                case 0: // Gradient
-                    workingWallpaperConfig.backgroundType = WallpaperConfig.TYPE_GRADIENT;
-                    updateBackgroundPanels(WallpaperConfig.TYPE_GRADIENT);
-                    markStudioChanged();
-                    updateStudioPreview();
-                    break;
-                case 1: // Solid Color
-                    workingWallpaperConfig.backgroundType = WallpaperConfig.TYPE_SOLID;
-                    updateBackgroundPanels(WallpaperConfig.TYPE_SOLID);
-                    markStudioChanged();
-                    updateStudioPreview();
-                    break;
-                case 2: // My Photos
-                    updateBackgroundPanels(WallpaperConfig.TYPE_IMAGE);
-                    photoPickerLauncher.launch("image/*");
-                    break;
-                case 3: // Unsplash
-                    updateBackgroundPanels("UNSPLASH");
-                    searchUnsplash("dark amoled");
-                    break;
-                case 4: // Video
-                    workingWallpaperConfig.backgroundType = WallpaperConfig.TYPE_VIDEO;
-                    updateBackgroundPanels(WallpaperConfig.TYPE_VIDEO);
-                    markStudioChanged();
-                    updateStudioPreview();
-                    if (workingWallpaperConfig.videoUri == null || !new File(workingWallpaperConfig.videoUri).exists()) {
-                        videoPickerLauncher.launch("video/*");
-                    }
-                    break;
-            }
-        });
-
-        // Solid Color Pick
-        btnPickSolidColor.setOnClickListener(v -> {
-            ColorPickerDialog.show(this, "Wallpaper Solid Color", workingWallpaperConfig.solidColor, col -> {
-                workingWallpaperConfig.solidColor = col;
-                btnPickSolidColor.setBackgroundColor(col);
-                markStudioChanged();
-                updateStudioPreview();
-            });
-        });
-
-        // Gradient Angle Slider & Buttons
-        TextView tvBgAngle = findViewById(R.id.tvBgAngle);
-        Slider sliderBgAngle = findViewById(R.id.sliderBgAngle);
         sliderBgAngle.addOnChangeListener((slider, value, fromUser) -> {
-            if (fromUser) {
-                int angle = (int) value;
-                tvBgAngle.setText("Gradient Angle: " + angle + "°");
-                if (workingWallpaperConfig.gradientConfig == null) workingWallpaperConfig.gradientConfig = new GradientConfig();
-                workingWallpaperConfig.gradientConfig.angle = angle;
-                markStudioChanged();
-                updateStudioPreview();
+            if (!fromUser || isBindingUi) return;
+            setGradientAngle(Math.round(value));
+        });
+
+        setupAngleChip(chipAngle0, 0);
+        setupAngleChip(chipAngle45, 45);
+        setupAngleChip(chipAngle90, 90);
+        setupAngleChip(chipAngle135, 135);
+        setupAngleChip(chipAngle180, 180);
+        setupAngleChip(chipAngle270, 270);
+
+        btnBgStartColor.setOnClickListener(v -> {
+            GradientConfig gc = ensureGradientConfig();
+            ColorPickerDialog.show(this, "Gradient Start Color", gc.startColor, color -> {
+                gc.startColor = color;
+                applyColorSwatch(btnBgStartColor, color, "Start");
+                syncStudioPreviewSurface();
+                updateUnsavedBarVisibility();
+            });
+        });
+
+        btnBgEndColor.setOnClickListener(v -> {
+            GradientConfig gc = ensureGradientConfig();
+            ColorPickerDialog.show(this, "Gradient End Color", gc.endColor, color -> {
+                gc.endColor = color;
+                applyColorSwatch(btnBgEndColor, color, "End");
+                syncStudioPreviewSurface();
+                updateUnsavedBarVisibility();
+            });
+        });
+
+        btnSwapBgGradient.setOnClickListener(v -> {
+            GradientConfig gc = ensureGradientConfig();
+            int tmp = gc.startColor;
+            gc.startColor = gc.endColor;
+            gc.endColor = tmp;
+            applyColorSwatch(btnBgStartColor, gc.startColor, "Start");
+            applyColorSwatch(btnBgEndColor, gc.endColor, "End");
+            syncStudioPreviewSurface();
+            updateUnsavedBarVisibility();
+        });
+
+        setupGradientPreset(R.id.presetCyberpunk, "#0F0C29", "#302B63", 135);
+        setupGradientPreset(R.id.presetSunset, "#2E1038", "#FF512F", 135);
+        setupGradientPreset(R.id.presetEmerald, "#022C22", "#10B981", 135);
+        setupGradientPreset(R.id.presetObsidian, "#080A0F", "#1E293B", 180);
+        setupGradientPreset(R.id.presetAurora, "#042F2E", "#22D3EE", 45);
+        setupGradientPreset(R.id.presetCosmic, "#1E1B4B", "#7C3AED", 135);
+        setupGradientPreset(R.id.presetVampire, "#2B0810", "#991B1B", 180);
+        setupGradientPreset(R.id.presetNordic, "#0F172A", "#38BDF8", 90);
+        setupGradientPreset(R.id.presetSolar, "#1A1205", "#F59E0B", 135);
+        setupGradientPreset(R.id.presetMidnight, "#090D16", "#2563EB", 135);
+
+        // Solid Controls
+        findViewById(R.id.btnQuickAmoled).setOnClickListener(v -> setSolidColor(Color.BLACK));
+        findViewById(R.id.btnQuickObsidian).setOnClickListener(v -> setSolidColor(Color.parseColor("#080A0F")));
+        btnPickSolidColor.setOnClickListener(v ->
+                ColorPickerDialog.show(this, "Solid Background Color", draftConfig.solidColor, this::setSolidColor));
+
+        // Photo Picker
+        findViewById(R.id.btnPickPhoto).setOnClickListener(v ->
+                pickImageLauncher.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                        .build()));
+
+        // Unsplash Search
+        recyclerUnsplash.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+        unsplashAdapter = new UnsplashAdapter(this::downloadUnsplashWallpaper);
+        recyclerUnsplash.setAdapter(unsplashAdapter);
+
+        findViewById(R.id.btnSearchUnsplash).setOnClickListener(v -> triggerUnsplashSearch());
+        inputUnsplashQuery.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                triggerUnsplashSearch();
+                return true;
             }
+            return false;
         });
 
-        // Gradient Angle Quick Chips
-        View.OnClickListener angleChipClick = v -> {
-            int id = v.getId();
-            int angle = 135;
-            if (id == R.id.chipAngle0) angle = 0;
-            else if (id == R.id.chipAngle45) angle = 45;
-            else if (id == R.id.chipAngle90) angle = 90;
-            else if (id == R.id.chipAngle135) angle = 135;
-            else if (id == R.id.chipAngle180) angle = 180;
-            else if (id == R.id.chipAngle270) angle = 270;
+        // Video Controls & Texture Listener
+        findViewById(R.id.btnPickVideo).setOnClickListener(v ->
+                pickVideoLauncher.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.VideoOnly.INSTANCE)
+                        .build()));
 
-            if (workingWallpaperConfig.gradientConfig == null) workingWallpaperConfig.gradientConfig = new GradientConfig();
-            workingWallpaperConfig.gradientConfig.angle = angle;
-            sliderBgAngle.setValue(angle);
-            tvBgAngle.setText("Gradient Angle: " + angle + "°");
-            markStudioChanged();
-            updateStudioPreview();
-        };
-
-        if (findViewById(R.id.chipAngle0) != null) findViewById(R.id.chipAngle0).setOnClickListener(angleChipClick);
-        if (findViewById(R.id.chipAngle45) != null) findViewById(R.id.chipAngle45).setOnClickListener(angleChipClick);
-        if (findViewById(R.id.chipAngle90) != null) findViewById(R.id.chipAngle90).setOnClickListener(angleChipClick);
-        if (findViewById(R.id.chipAngle135) != null) findViewById(R.id.chipAngle135).setOnClickListener(angleChipClick);
-        if (findViewById(R.id.chipAngle180) != null) findViewById(R.id.chipAngle180).setOnClickListener(angleChipClick);
-        if (findViewById(R.id.chipAngle270) != null) findViewById(R.id.chipAngle270).setOnClickListener(angleChipClick);
-
-        // Invert / Swap Gradient Colors Button
-        if (findViewById(R.id.btnSwapBgGradient) != null) {
-            findViewById(R.id.btnSwapBgGradient).setOnClickListener(v -> {
-                if (workingWallpaperConfig.gradientConfig == null) workingWallpaperConfig.gradientConfig = new GradientConfig();
-                int temp = workingWallpaperConfig.gradientConfig.startColor;
-                workingWallpaperConfig.gradientConfig.startColor = workingWallpaperConfig.gradientConfig.endColor;
-                workingWallpaperConfig.gradientConfig.endColor = temp;
-                findViewById(R.id.btnBgStartColor).setBackgroundColor(workingWallpaperConfig.gradientConfig.startColor);
-                findViewById(R.id.btnBgEndColor).setBackgroundColor(workingWallpaperConfig.gradientConfig.endColor);
-                markStudioChanged();
-                updateStudioPreview();
-            });
-        }
-
-        findViewById(R.id.btnBgStartColor).setOnClickListener(v -> {
-            int current = workingWallpaperConfig.gradientConfig != null ? workingWallpaperConfig.gradientConfig.startColor : Color.BLACK;
-            ColorPickerDialog.show(this, "Start Color", current, col -> {
-                if (workingWallpaperConfig.gradientConfig == null) workingWallpaperConfig.gradientConfig = new GradientConfig();
-                workingWallpaperConfig.gradientConfig.startColor = col;
-                findViewById(R.id.btnBgStartColor).setBackgroundColor(col);
-                markStudioChanged();
-                updateStudioPreview();
-            });
-        });
-
-        findViewById(R.id.btnBgEndColor).setOnClickListener(v -> {
-            int current = workingWallpaperConfig.gradientConfig != null ? workingWallpaperConfig.gradientConfig.endColor : Color.DKGRAY;
-            ColorPickerDialog.show(this, "End Color", current, col -> {
-                if (workingWallpaperConfig.gradientConfig == null) workingWallpaperConfig.gradientConfig = new GradientConfig();
-                workingWallpaperConfig.gradientConfig.endColor = col;
-                findViewById(R.id.btnBgEndColor).setBackgroundColor(col);
-                markStudioChanged();
-                updateStudioPreview();
-            });
-        });
-
-        // Gradient Preset Pills
-        View.OnClickListener gradientPresetClick = v -> {
-            int id = v.getId();
-            if (workingWallpaperConfig.gradientConfig == null) workingWallpaperConfig.gradientConfig = new GradientConfig();
-            workingWallpaperConfig.backgroundType = WallpaperConfig.TYPE_GRADIENT;
-            updateBackgroundPanels(WallpaperConfig.TYPE_GRADIENT);
-
-            if (id == R.id.presetCyberpunk) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#00E5FF");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#7C3AED");
-                workingWallpaperConfig.gradientConfig.angle = 135;
-            } else if (id == R.id.presetSunset) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#F59E0B");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#EC4899");
-                workingWallpaperConfig.gradientConfig.angle = 45;
-            } else if (id == R.id.presetEmerald) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#10B981");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#064E3B");
-                workingWallpaperConfig.gradientConfig.angle = 180;
-            } else if (id == R.id.presetObsidian) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#0B0E14");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#1E293B");
-                workingWallpaperConfig.gradientConfig.angle = 135;
-            } else if (id == R.id.presetAurora) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#6366F1");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#A855F7");
-                workingWallpaperConfig.gradientConfig.angle = 90;
-            } else if (id == R.id.presetCosmic) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#4F46E5");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#9333EA");
-                workingWallpaperConfig.gradientConfig.angle = 135;
-            } else if (id == R.id.presetVampire) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#0F0507");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#881337");
-                workingWallpaperConfig.gradientConfig.angle = 180;
-            } else if (id == R.id.presetNordic) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#0F172A");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#0284C7");
-                workingWallpaperConfig.gradientConfig.angle = 90;
-            } else if (id == R.id.presetSolar) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#EA580C");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#FACC15");
-                workingWallpaperConfig.gradientConfig.angle = 45;
-            } else if (id == R.id.presetMidnight) {
-                workingWallpaperConfig.gradientConfig.startColor = Color.parseColor("#030712");
-                workingWallpaperConfig.gradientConfig.endColor = Color.parseColor("#1E1B4B");
-                workingWallpaperConfig.gradientConfig.angle = 135;
-            }
-
-            findViewById(R.id.btnBgStartColor).setBackgroundColor(workingWallpaperConfig.gradientConfig.startColor);
-            findViewById(R.id.btnBgEndColor).setBackgroundColor(workingWallpaperConfig.gradientConfig.endColor);
-            sliderBgAngle.setValue(workingWallpaperConfig.gradientConfig.angle);
-            tvBgAngle.setText("Gradient Angle: " + workingWallpaperConfig.gradientConfig.angle + "°");
-
-            markStudioChanged();
-            updateStudioPreview();
-        };
-
-        findViewById(R.id.presetCyberpunk).setOnClickListener(gradientPresetClick);
-        findViewById(R.id.presetSunset).setOnClickListener(gradientPresetClick);
-        findViewById(R.id.presetEmerald).setOnClickListener(gradientPresetClick);
-        findViewById(R.id.presetObsidian).setOnClickListener(gradientPresetClick);
-        findViewById(R.id.presetAurora).setOnClickListener(gradientPresetClick);
-        if (findViewById(R.id.presetCosmic) != null) findViewById(R.id.presetCosmic).setOnClickListener(gradientPresetClick);
-        if (findViewById(R.id.presetVampire) != null) findViewById(R.id.presetVampire).setOnClickListener(gradientPresetClick);
-        if (findViewById(R.id.presetNordic) != null) findViewById(R.id.presetNordic).setOnClickListener(gradientPresetClick);
-        if (findViewById(R.id.presetSolar) != null) findViewById(R.id.presetSolar).setOnClickListener(gradientPresetClick);
-        if (findViewById(R.id.presetMidnight) != null) findViewById(R.id.presetMidnight).setOnClickListener(gradientPresetClick);
-
-        // Unsplash search
-        TextInputEditText inputQuery = findViewById(R.id.inputUnsplashQuery);
-        findViewById(R.id.btnSearchUnsplash).setOnClickListener(v -> {
-            String q = inputQuery.getText() != null ? inputQuery.getText().toString().trim() : "";
-            searchUnsplash(q.isEmpty() ? "dark amoled" : q);
-        });
-
-        RecyclerView rvUnsplash = findViewById(R.id.recyclerUnsplash);
-        rvUnsplash.setLayoutManager(new GridLayoutManager(this, 3));
-        unsplashAdapter = new UnsplashAdapter(item -> {
-            Toast.makeText(this, "Downloading Unsplash photo...", Toast.LENGTH_SHORT).show();
-            unsplashService.downloadPhoto(this, item, new UnsplashService.DownloadCallback() {
-                @Override
-                public void onSuccess(String localFilePath) {
-                    workingWallpaperConfig.backgroundType = WallpaperConfig.TYPE_IMAGE;
-                    workingWallpaperConfig.imageUri = localFilePath;
-                    markStudioChanged();
-                    updateStudioPreview();
-                    Toast.makeText(MainActivity.this, "Photo applied! Click 'Save Changes' to save.", Toast.LENGTH_SHORT).show();
-                }
-
-                @Override
-                public void onError(String message) {
-                    Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
-        rvUnsplash.setAdapter(unsplashAdapter);
-
-        // Video Pick Button & Play/Pause
-        findViewById(R.id.btnPickVideo).setOnClickListener(v -> {
-            videoPickerLauncher.launch("video/*");
-        });
-
-        MaterialButton btnPlayPause = findViewById(R.id.btnPlayPauseVideo);
-        btnPlayPause.setOnClickListener(v -> {
-            if (studioMediaPlayer != null) {
+        btnPlayPauseVideo.setOnClickListener(v -> {
+            isPreviewVideoPaused = !isPreviewVideoPaused;
+            if (previewMediaPlayer != null) {
                 try {
-                    if (studioMediaPlayer.isPlaying()) {
-                        studioMediaPlayer.pause();
-                        btnPlayPause.setText("▶ Play");
-                    } else {
-                        studioMediaPlayer.start();
-                        btnPlayPause.setText("⏸ Pause");
+                    if (isPreviewVideoPaused && previewMediaPlayer.isPlaying()) {
+                        previewMediaPlayer.pause();
+                    } else if (!isPreviewVideoPaused) {
+                        previewMediaPlayer.start();
                     }
                 } catch (Exception ignored) {}
             }
+            updateVideoPlayPauseUi();
         });
-    }
 
-    private void setupStudioVideoTexture() {
+        switchRestartVideoOnWake.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isBindingUi) return;
+            draftConfig.restartVideoOnScreenOn = isChecked;
+            updateUnsavedBarVisibility();
+        });
+
         studioVideoTextureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
-            public void onSurfaceTextureAvailable(SurfaceTexture surfaceTexture, int width, int height) {
-                if (studioVideoSurface != null) {
-                    studioVideoSurface.release();
-                }
-                studioVideoSurface = new Surface(surfaceTexture);
-                if (workingWallpaperConfig != null && WallpaperConfig.TYPE_VIDEO.equals(workingWallpaperConfig.backgroundType)) {
-                    startStudioVideoPlayback();
+            public void onSurfaceTextureAvailable(@NonNull SurfaceTexture surface, int width, int height) {
+                if (previewVideoSurface != null) previewVideoSurface.release();
+                previewVideoSurface = new Surface(surface);
+                if (currentTabId == R.id.nav_studio && WallpaperConfig.TYPE_VIDEO.equals(draftConfig.backgroundType)) {
+                    startPreviewVideoPlayer();
                 }
             }
 
             @Override
-            public void onSurfaceTextureSizeChanged(SurfaceTexture surfaceTexture, int width, int height) {
-                if (studioMediaPlayer != null) {
-                    adjustVideoTextureAspect(studioMediaPlayer.getVideoWidth(), studioMediaPlayer.getVideoHeight());
-                }
+            public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture surface, int width, int height) {
+                applyVideoCenterCropTransform();
             }
 
             @Override
-            public boolean onSurfaceTextureDestroyed(SurfaceTexture surfaceTexture) {
-                stopStudioVideoPlayback();
-                if (studioVideoSurface != null) {
-                    studioVideoSurface.release();
-                    studioVideoSurface = null;
+            public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture surface) {
+                releasePreviewVideoPlayer();
+                if (previewVideoSurface != null) {
+                    previewVideoSurface.release();
+                    previewVideoSurface = null;
                 }
                 return true;
             }
 
             @Override
-            public void onSurfaceTextureUpdated(SurfaceTexture surfaceTexture) {}
+            public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {}
+        });
+
+        // Finishing Effects (Dim & Blur)
+        sliderBgDim.addOnChangeListener((slider, value, fromUser) -> {
+            if (!fromUser || isBindingUi) return;
+            draftConfig.dimPercent = Math.round(value);
+            tvBgDimValue.setText(draftConfig.dimPercent + "%");
+            syncStudioPreviewSurface();
+            updateUnsavedBarVisibility();
+        });
+
+        sliderBgBlur.addOnChangeListener((slider, value, fromUser) -> {
+            if (!fromUser || isBindingUi) return;
+            draftConfig.blurRadius = Math.round(value);
+            tvBgBlurValue.setText(draftConfig.blurRadius == 0 ? "0 (Sharp)" : String.valueOf(draftConfig.blurRadius));
+            syncStudioPreviewSurface();
+            updateUnsavedBarVisibility();
         });
     }
 
-    private void startStudioVideoPlayback() {
-        if (workingWallpaperConfig == null || workingWallpaperConfig.videoUri == null) {
-            return;
+    private void selectSourceMode(String type, boolean unsplashPanel) {
+        draftConfig.backgroundType = type;
+        isUnsplashSubMode = unsplashPanel;
+        bindStudioFromConfig();
+        updateUnsavedBarVisibility();
+    }
+
+    private void setupMotionSceneButton(MaterialButton btn, String sceneId) {
+        btn.setOnClickListener(v -> {
+            draftConfig.motionScene = sceneId;
+            updateMotionSceneButtons();
+            syncStudioPreviewSurface();
+            updateUnsavedBarVisibility();
+        });
+    }
+
+    private void setupAngleChip(MaterialButton chip, int angle) {
+        chip.setOnClickListener(v -> setGradientAngle(angle));
+    }
+
+    private void setupGradientPreset(int buttonId, String startHex, String endHex, int angle) {
+        findViewById(buttonId).setOnClickListener(v -> {
+            GradientConfig gc = ensureGradientConfig();
+            gc.startColor = Color.parseColor(startHex);
+            gc.endColor = Color.parseColor(endHex);
+            gc.angle = angle;
+            bindGradientControls();
+            syncStudioPreviewSurface();
+            updateUnsavedBarVisibility();
+        });
+    }
+
+    private GradientConfig ensureGradientConfig() {
+        if (draftConfig.gradientConfig == null) {
+            draftConfig.gradientConfig = new GradientConfig(
+                    true, GradientConfig.TYPE_LINEAR, 135,
+                    Color.parseColor("#080A0F"), Color.parseColor("#182238"));
         }
+        return draftConfig.gradientConfig;
+    }
 
-        File f = new File(workingWallpaperConfig.videoUri);
-        if (!f.exists()) return;
+    private void setGradientType(String type) {
+        GradientConfig gc = ensureGradientConfig();
+        gc.type = type;
+        bindGradientControls();
+        syncStudioPreviewSurface();
+        updateUnsavedBarVisibility();
+    }
 
-        if (studioVideoSurface != null && !studioVideoSurface.isValid()) {
-            studioVideoSurface.release();
-            studioVideoSurface = null;
-        }
+    private void setGradientAngle(int angle) {
+        GradientConfig gc = ensureGradientConfig();
+        gc.angle = Math.max(0, Math.min(360, angle));
+        bindGradientControls();
+        syncStudioPreviewSurface();
+        updateUnsavedBarVisibility();
+    }
 
-        if (studioVideoSurface == null && studioVideoTextureView.isAvailable()) {
-            SurfaceTexture st = studioVideoTextureView.getSurfaceTexture();
-            if (st != null) {
-                studioVideoSurface = new Surface(st);
-            }
-        }
+    private void setSolidColor(int color) {
+        draftConfig.solidColor = color;
+        applyColorSwatch(btnPickSolidColor, color, "Custom Color");
+        syncStudioPreviewSurface();
+        updateUnsavedBarVisibility();
+    }
 
-        if (studioVideoSurface == null || !studioVideoSurface.isValid()) {
-            return;
-        }
-
-        stopStudioVideoPlayback();
-
-        try {
-            studioMediaPlayer = new MediaPlayer();
-            studioMediaPlayer.setSurface(studioVideoSurface);
-            try (FileInputStream fis = new FileInputStream(f)) {
-                studioMediaPlayer.setDataSource(fis.getFD(), 0, f.length());
-            }
-            studioMediaPlayer.setLooping(true);
-            studioMediaPlayer.setVolume(0f, 0f);
-            studioMediaPlayer.setOnVideoSizeChangedListener((mp, vw, vh) -> adjustVideoTextureAspect(vw, vh));
-            studioMediaPlayer.setOnPreparedListener(mp -> {
-                mp.start();
-                adjustVideoTextureAspect(mp.getVideoWidth(), mp.getVideoHeight());
-                runOnUiThread(() -> {
-                    MaterialButton btn = findViewById(R.id.btnPlayPauseVideo);
-                    if (btn != null) btn.setText("⏸ Pause");
+    private void triggerUnsplashSearch() {
+        String raw = inputUnsplashQuery.getText() != null ? inputUnsplashQuery.getText().toString().trim() : "";
+        final String searchQuery = raw.isEmpty() ? "minimalist dark abstract" : raw;
+        Toast.makeText(this, "Searching Unsplash...", Toast.LENGTH_SHORT).show();
+        unsplashService.searchPhotos(searchQuery, new UnsplashService.SearchCallback() {
+            @Override
+            public void onSuccess(List<UnsplashService.PhotoItem> photos) {
+                mainHandler.post(() -> {
+                    if (photos.isEmpty()) {
+                        Toast.makeText(MainActivity.this, "No photos matched \"" + searchQuery + "\"", Toast.LENGTH_SHORT).show();
+                    }
+                    unsplashAdapter.setItems(photos);
                 });
+            }
+
+            @Override
+            public void onError(String error) {
+                mainHandler.post(() -> Toast.makeText(MainActivity.this, "Search unavailable: " + error, Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void downloadUnsplashWallpaper(UnsplashService.PhotoItem item) {
+        Toast.makeText(this, "Downloading high-res wallpaper...", Toast.LENGTH_SHORT).show();
+        unsplashService.downloadPhoto(this, item, new UnsplashService.DownloadCallback() {
+            @Override
+            public void onSuccess(String localFilePath) {
+                mainHandler.post(() -> {
+                    draftConfig.backgroundType = WallpaperConfig.TYPE_IMAGE;
+                    draftConfig.imageUri = localFilePath;
+                    isUnsplashSubMode = true;
+                    bindStudioFromConfig();
+                    updateUnsavedBarVisibility();
+                    Toast.makeText(MainActivity.this, "Wallpaper ready in preview", Toast.LENGTH_SHORT).show();
+                });
+            }
+
+            @Override
+            public void onError(String error) {
+                mainHandler.post(() -> Toast.makeText(MainActivity.this, "Download failed: " + error, Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void importPickedPhoto(@NonNull Uri uri) {
+        tvPhotoStatus.setText("Importing photo...");
+        bgExecutor.execute(() -> {
+            File dir = new File(getFilesDir(), "wallpapers");
+            if (!dir.exists()) dir.mkdirs();
+            File dest = new File(dir, "photo_" + System.currentTimeMillis() + ".jpg");
+            boolean ok = copyUriToFile(uri, dest);
+            mainHandler.post(() -> {
+                if (ok) {
+                    draftConfig.backgroundType = WallpaperConfig.TYPE_IMAGE;
+                    draftConfig.imageUri = dest.getAbsolutePath();
+                    isUnsplashSubMode = false;
+                    bindStudioFromConfig();
+                    updateUnsavedBarVisibility();
+                } else {
+                    tvPhotoStatus.setText("Failed to read photo");
+                    Toast.makeText(this, "Could not import selected photo", Toast.LENGTH_SHORT).show();
+                }
             });
-            studioMediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                android.util.Log.e("DayDrift", "studioMediaPlayer error: " + what + ", " + extra);
-                stopStudioVideoPlayback();
-                return true;
+        });
+    }
+
+    private void importPickedVideo(@NonNull Uri uri) {
+        tvVideoStatus.setText("Processing high-fps video...");
+        bgExecutor.execute(() -> {
+            File dir = new File(getFilesDir(), "wallpapers");
+            if (!dir.exists()) dir.mkdirs();
+            File rawDest = new File(dir, "raw_vid_" + System.currentTimeMillis() + ".mp4");
+            if (!copyUriToFile(uri, rawDest)) {
+                mainHandler.post(() -> Toast.makeText(this, "Could not read video file", Toast.LENGTH_SHORT).show());
+                return;
+            }
+
+            String finalPath = rawDest.getAbsolutePath();
+            if (VideoSanitizer.needsSanitization(finalPath)) {
+                String cleanPath = VideoSanitizer.sanitizeVideo(MainActivity.this, finalPath);
+                if (cleanPath != null && !cleanPath.equals(finalPath)) {
+                    rawDest.delete();
+                    finalPath = cleanPath;
+                }
+            }
+
+            VideoSanitizer.VideoMetadata meta = VideoSanitizer.probeVideo(finalPath);
+            final String resolvedPath = finalPath;
+            mainHandler.post(() -> {
+                draftConfig.backgroundType = WallpaperConfig.TYPE_VIDEO;
+                draftConfig.videoUri = resolvedPath;
+                isUnsplashSubMode = false;
+                isPreviewVideoPaused = false;
+                currentVideoPathLoaded = null;
+                bindStudioFromConfig();
+                updateUnsavedBarVisibility();
+                if (meta != null && meta.width > 0) {
+                    tvVideoStatus.setText(String.format(Locale.US, "%d×%d • %.0f fps • Silent",
+                            meta.width, meta.height, meta.fps));
+                }
             });
-            studioMediaPlayer.prepareAsync();
+        });
+    }
+
+    private boolean copyUriToFile(Uri uri, File dest) {
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(dest)) {
+            if (in == null) return false;
+            byte[] buf = new byte[16384];
+            int len;
+            while ((len = in.read(buf)) > 0) {
+                out.write(buf, 0, len);
+            }
+            out.flush();
+            return dest.exists() && dest.length() > 0;
         } catch (Exception e) {
-            android.util.Log.e("DayDrift", "startStudioVideoPlayback failed", e);
-            stopStudioVideoPlayback();
+            return false;
         }
     }
 
-    private void adjustVideoTextureAspect(int videoWidth, int videoHeight) {
-        if (videoWidth <= 0 || videoHeight <= 0 || studioVideoTextureView == null) return;
-        int viewWidth = studioVideoTextureView.getWidth();
-        int viewHeight = studioVideoTextureView.getHeight();
-        if (viewWidth <= 0 || viewHeight <= 0) return;
+    private void bindStudioFromConfig() {
+        if (draftConfig == null) draftConfig = wallpaperRepo.getConfigSnapshot();
+        isBindingUi = true;
+        try {
+            // Master counter switch
+            switchStudioMasterShowCounters.setChecked(draftConfig.showCountersOnWallpaper);
+            updateMasterCounterStatusText(draftConfig.showCountersOnWallpaper);
 
-        float videoAspect = (float) videoWidth / (float) videoHeight;
-        float viewAspect = (float) viewWidth / (float) viewHeight;
+            String type = draftConfig.backgroundType != null ? draftConfig.backgroundType : WallpaperConfig.TYPE_MOTION;
 
-        android.graphics.Matrix matrix = new android.graphics.Matrix();
-        float scaleX = 1.0f;
-        float scaleY = 1.0f;
+            // Source mode pills & panels
+            styleSelectableButton(btnModeMotion, WallpaperConfig.TYPE_MOTION.equals(type));
+            styleSelectableButton(btnModeGradient, WallpaperConfig.TYPE_GRADIENT.equals(type));
+            styleSelectableButton(btnModeSolid, WallpaperConfig.TYPE_SOLID.equals(type));
+            styleSelectableButton(btnModePhoto, WallpaperConfig.TYPE_IMAGE.equals(type) && !isUnsplashSubMode);
+            styleSelectableButton(btnModeUnsplash, WallpaperConfig.TYPE_IMAGE.equals(type) && isUnsplashSubMode);
+            styleSelectableButton(btnModeVideo, WallpaperConfig.TYPE_VIDEO.equals(type));
 
-        if (videoAspect > viewAspect) {
-            scaleX = videoAspect / viewAspect;
-            scaleY = 1.0f;
-        } else {
-            scaleX = 1.0f;
-            scaleY = viewAspect / videoAspect;
+            panelMotionControls.setVisibility(WallpaperConfig.TYPE_MOTION.equals(type) ? View.VISIBLE : View.GONE);
+            panelGradientControls.setVisibility(WallpaperConfig.TYPE_GRADIENT.equals(type) ? View.VISIBLE : View.GONE);
+            panelSolidControls.setVisibility(WallpaperConfig.TYPE_SOLID.equals(type) ? View.VISIBLE : View.GONE);
+            panelPhotoControls.setVisibility((WallpaperConfig.TYPE_IMAGE.equals(type) && !isUnsplashSubMode) ? View.VISIBLE : View.GONE);
+            panelUnsplash.setVisibility((WallpaperConfig.TYPE_IMAGE.equals(type) && isUnsplashSubMode) ? View.VISIBLE : View.GONE);
+            panelVideo.setVisibility(WallpaperConfig.TYPE_VIDEO.equals(type) ? View.VISIBLE : View.GONE);
+
+            // Motion shader bindings
+            updateMotionSceneButtons();
+            float snappedSpeed = snapToStep(draftConfig.motionSpeed, 0.25f, 2.0f, 0.25f);
+            draftConfig.motionSpeed = snappedSpeed;
+            sliderMotionSpeed.setValue(snappedSpeed);
+            tvMotionSpeedVal.setText(String.format(Locale.US, "%.2fx", snappedSpeed));
+            applyColorSwatch(btnMotionPrimaryColor, draftConfig.motionPrimaryColor, "Primary");
+            applyColorSwatch(btnMotionAccentColor, draftConfig.motionAccentColor, "Accent");
+
+            // Gradient bindings
+            bindGradientControls();
+
+            // Solid bindings
+            applyColorSwatch(btnPickSolidColor, draftConfig.solidColor, "Custom Color");
+
+            // Photo status
+            if (draftConfig.imageUri != null && new File(draftConfig.imageUri).exists()) {
+                tvPhotoStatus.setText("Active: " + new File(draftConfig.imageUri).getName());
+            } else {
+                tvPhotoStatus.setText("No photo selected");
+            }
+
+            // Video status
+            if (draftConfig.videoUri != null && new File(draftConfig.videoUri).exists()) {
+                VideoSanitizer.VideoMetadata meta = VideoSanitizer.probeVideo(draftConfig.videoUri);
+                tvVideoStatus.setText(meta != null && meta.width > 0
+                        ? String.format(Locale.US, "%d×%d • %.0f fps • Ready", meta.width, meta.height, meta.fps)
+                        : "Active: " + new File(draftConfig.videoUri).getName());
+            } else {
+                tvVideoStatus.setText("Supports 60fps & 120fps MP4 loops");
+            }
+            switchRestartVideoOnWake.setChecked(draftConfig.restartVideoOnScreenOn);
+            updateVideoPlayPauseUi();
+
+            // Finishing Dim & Blur
+            float snappedDim = snapToStep(draftConfig.dimPercent, 0f, 80f, 5f);
+            draftConfig.dimPercent = Math.round(snappedDim);
+            sliderBgDim.setValue(snappedDim);
+            tvBgDimValue.setText(draftConfig.dimPercent + "%");
+
+            boolean showBlur = WallpaperConfig.TYPE_IMAGE.equals(type);
+            layoutBlurControls.setVisibility(showBlur ? View.VISIBLE : View.GONE);
+            float snappedBlur = snapToStep(draftConfig.blurRadius, 0f, 25f, 1f);
+            draftConfig.blurRadius = Math.round(snappedBlur);
+            sliderBgBlur.setValue(snappedBlur);
+            tvBgBlurValue.setText(draftConfig.blurRadius == 0 ? "0 (Sharp)" : String.valueOf(draftConfig.blurRadius));
+        } finally {
+            isBindingUi = false;
         }
 
-        matrix.setScale(scaleX, scaleY, viewWidth / 2.0f, viewHeight / 2.0f);
+        syncStudioPreviewSurface();
+        updateUnsavedBarVisibility();
+    }
+
+    private void updateMotionSceneButtons() {
+        String scene = draftConfig.motionScene != null ? draftConfig.motionScene : WallpaperConfig.SCENE_AURORA;
+        styleSelectableButton(sceneAurora, WallpaperConfig.SCENE_AURORA.equals(scene));
+        styleSelectableButton(sceneLiquid, WallpaperConfig.SCENE_LIQUID.equals(scene));
+        styleSelectableButton(sceneStarfield, WallpaperConfig.SCENE_STARFIELD.equals(scene));
+        styleSelectableButton(sceneNeonWave, WallpaperConfig.SCENE_NEON_WAVE.equals(scene));
+        styleSelectableButton(scenePrismOrbit, WallpaperConfig.SCENE_PRISM_ORBIT.equals(scene));
+    }
+
+    private void bindGradientControls() {
+        GradientConfig gc = ensureGradientConfig();
+        String gType = gc.type != null ? gc.type : GradientConfig.TYPE_LINEAR;
+        styleSelectableButton(btnGradLinear, GradientConfig.TYPE_LINEAR.equals(gType));
+        styleSelectableButton(btnGradRadial, GradientConfig.TYPE_RADIAL.equals(gType));
+        styleSelectableButton(btnGradSweep, GradientConfig.TYPE_SWEEP.equals(gType));
+
+        layoutGradAngleGroup.setVisibility(GradientConfig.TYPE_RADIAL.equals(gType) ? View.GONE : View.VISIBLE);
+
+        float snappedAngle = snapToStep(gc.angle, 0f, 360f, 15f);
+        gc.angle = Math.round(snappedAngle);
+        boolean prevBind = isBindingUi;
+        isBindingUi = true;
+        sliderBgAngle.setValue(snappedAngle);
+        isBindingUi = prevBind;
+        tvBgAngle.setText(gc.angle + "°");
+
+        styleAngleChip(chipAngle0, gc.angle == 0);
+        styleAngleChip(chipAngle45, gc.angle == 45);
+        styleAngleChip(chipAngle90, gc.angle == 90);
+        styleAngleChip(chipAngle135, gc.angle == 135);
+        styleAngleChip(chipAngle180, gc.angle == 180);
+        styleAngleChip(chipAngle270, gc.angle == 270);
+
+        applyColorSwatch(btnBgStartColor, gc.startColor, "Start");
+        applyColorSwatch(btnBgEndColor, gc.endColor, "End");
+    }
+
+    private void syncStudioPreviewSurface() {
+        CounterModel activeCounter = counterRepo.getActiveWallpaperCounter();
+        studioPreviewView.setConfig(draftConfig, activeCounter);
+
+        String type = draftConfig.backgroundType != null ? draftConfig.backgroundType : WallpaperConfig.TYPE_MOTION;
+        boolean isMotion = WallpaperConfig.TYPE_MOTION.equals(type);
+        boolean isVideo = WallpaperConfig.TYPE_VIDEO.equals(type);
+
+        studioMotionView.setVisibility(isMotion ? View.VISIBLE : View.GONE);
+        if (isMotion) {
+            studioMotionView.setConfig(draftConfig);
+            studioMotionView.setRunning(currentTabId == R.id.nav_studio);
+        } else {
+            studioMotionView.setRunning(false);
+        }
+
+        studioVideoTextureView.setVisibility(isVideo ? View.VISIBLE : View.GONE);
+        if (isVideo && currentTabId == R.id.nav_studio) {
+            startPreviewVideoPlayer();
+        } else {
+            pausePreviewVideo();
+        }
+    }
+
+    private void startPreviewVideoPlayer() {
+        if (previewVideoSurface == null || draftConfig.videoUri == null) return;
+        File f = new File(draftConfig.videoUri);
+        if (!f.exists()) return;
+
+        if (previewMediaPlayer != null && draftConfig.videoUri.equals(currentVideoPathLoaded)) {
+            if (!isPreviewVideoPaused && !previewMediaPlayer.isPlaying()) {
+                try { previewMediaPlayer.start(); } catch (Exception ignored) {}
+            }
+            return;
+        }
+
+        releasePreviewVideoPlayer();
+        try {
+            currentVideoPathLoaded = draftConfig.videoUri;
+            previewMediaPlayer = new MediaPlayer();
+            previewMediaPlayer.setDataSource(draftConfig.videoUri);
+            previewMediaPlayer.setSurface(previewVideoSurface);
+            previewMediaPlayer.setLooping(true);
+            previewMediaPlayer.setVolume(0f, 0f);
+            previewMediaPlayer.setOnPreparedListener(mp -> {
+                applyVideoCenterCropTransform();
+                VideoSanitizer.VideoMetadata meta = VideoSanitizer.probeVideo(draftConfig.videoUri);
+                float fps = RefreshRateHelper.resolveTargetFps(this, draftConfig, meta != null ? meta.fps : 60f);
+                RefreshRateHelper.applySurfaceFrameRate(previewVideoSurface, fps, true);
+                if (!isPreviewVideoPaused && currentTabId == R.id.nav_studio) {
+                    mp.start();
+                }
+            });
+            previewMediaPlayer.setOnErrorListener((mp, what, extra) -> true);
+            previewMediaPlayer.prepareAsync();
+        } catch (Exception ignored) {}
+    }
+
+    private void pausePreviewVideo() {
+        if (previewMediaPlayer != null) {
+            try {
+                if (previewMediaPlayer.isPlaying()) {
+                    previewMediaPlayer.pause();
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void releasePreviewVideoPlayer() {
+        currentVideoPathLoaded = null;
+        if (previewMediaPlayer != null) {
+            try { previewMediaPlayer.stop(); } catch (Exception ignored) {}
+            try { previewMediaPlayer.reset(); } catch (Exception ignored) {}
+            try { previewMediaPlayer.release(); } catch (Exception ignored) {}
+            previewMediaPlayer = null;
+        }
+    }
+
+    private void applyVideoCenterCropTransform() {
+        if (previewMediaPlayer == null || studioVideoTextureView == null) return;
+        int viewW = studioVideoTextureView.getWidth();
+        int viewH = studioVideoTextureView.getHeight();
+        int videoW = previewMediaPlayer.getVideoWidth();
+        int videoH = previewMediaPlayer.getVideoHeight();
+        if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return;
+
+        float viewRatio = (float) viewW / (float) viewH;
+        float videoRatio = (float) videoW / (float) videoH;
+        float sx = 1f;
+        float sy = 1f;
+        if (videoRatio > viewRatio) {
+            sx = videoRatio / viewRatio;
+        } else {
+            sy = viewRatio / videoRatio;
+        }
+        Matrix matrix = new Matrix();
+        matrix.setScale(sx, sy, viewW / 2f, viewH / 2f);
         studioVideoTextureView.setTransform(matrix);
     }
 
-    private void stopStudioVideoPlayback() {
-        if (studioMediaPlayer != null) {
-            try {
-                if (studioMediaPlayer.isPlaying()) studioMediaPlayer.stop();
-                studioMediaPlayer.reset();
-                studioMediaPlayer.release();
-            } catch (Exception ignored) {}
-            studioMediaPlayer = null;
+    private void updateTouchLockUi() {
+        studioPreviewView.setInteractive(!isPreviewTouchLocked);
+        if (isPreviewTouchLocked) {
+            btnToggleTouchLock.setText("Locked");
+            btnToggleTouchLock.setIcon(ContextCompat.getDrawable(this, R.drawable.ic_lock));
+            btnToggleTouchLock.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            btnToggleTouchLock.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_secondary)));
+            btnToggleTouchLock.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#CC10141E")));
+        } else {
+            btnToggleTouchLock.setText("Interactive");
+            btnToggleTouchLock.setIcon(ContextCompat.getDrawable(this, R.drawable.ic_unlock));
+            btnToggleTouchLock.setTextColor(ContextCompat.getColor(this, R.color.primary));
+            btnToggleTouchLock.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.primary)));
+            btnToggleTouchLock.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#CC0F2922")));
         }
     }
 
-    private void markStudioChanged() {
-        hasUnsavedChanges = true;
-        barUnsavedChanges.setVisibility(View.VISIBLE);
+    private void updateMasterCounterStatusText(boolean enabled) {
+        tvStudioMasterCounterStatus.setText(enabled
+                ? "Visible on live wallpaper"
+                : "Hidden on wallpaper (background only)");
     }
 
-    private void saveStudioChanges() {
-        if (workingWallpaperConfig != null) {
-            wallpaperRepo.saveConfig(workingWallpaperConfig);
+    private void updateVideoPlayPauseUi() {
+        if (isPreviewVideoPaused) {
+            btnPlayPauseVideo.setText("Play");
+            btnPlayPauseVideo.setIcon(ContextCompat.getDrawable(this, R.drawable.ic_play));
+        } else {
+            btnPlayPauseVideo.setText("Pause");
+            btnPlayPauseVideo.setIcon(ContextCompat.getDrawable(this, R.drawable.ic_pause));
         }
-        if (workingCounterModel != null) {
-            counterRepo.saveCounter(workingCounterModel);
-        }
-        hasUnsavedChanges = false;
-        barUnsavedChanges.setVisibility(View.GONE);
-        Toast.makeText(this, "Wallpaper changes saved successfully!", Toast.LENGTH_SHORT).show();
     }
 
-    private void discardStudioChanges() {
-        hasUnsavedChanges = false;
-        barUnsavedChanges.setVisibility(View.GONE);
-        initStudioDraft();
-        Toast.makeText(this, "Changes discarded.", Toast.LENGTH_SHORT).show();
+    private boolean hasUnsavedStudioChanges() {
+        if (draftConfig == null) return false;
+        return !draftConfig.toJsonObject().toString()
+                .equals(wallpaperRepo.getConfig().toJsonObject().toString());
     }
 
-    private void setMasterCounterVisibility(boolean visible) {
-        WallpaperConfig config = wallpaperRepo.getConfig();
-        config.showCountersOnWallpaper = visible;
-        wallpaperRepo.saveConfig(config);
+    private void updateUnsavedBarVisibility() {
+        barUnsavedChanges.setVisibility(hasUnsavedStudioChanges() ? View.VISIBLE : View.GONE);
+    }
 
-        if (workingWallpaperConfig != null) {
-            workingWallpaperConfig.showCountersOnWallpaper = visible;
+    private void openEnlargedPreview() {
+        Intent intent = new Intent(this, EnlargedPreviewActivity.class);
+        intent.putExtra(EnlargedPreviewActivity.EXTRA_CONFIG_JSON, draftConfig.toJsonObject().toString());
+        CounterModel active = counterRepo.getActiveWallpaperCounter();
+        if (active != null) {
+            intent.putExtra(EnlargedPreviewActivity.EXTRA_COUNTER_JSON, active.toJsonObject().toString());
+        }
+        ActivityOptions opts = ActivityOptions.makeCustomAnimation(this, R.anim.slide_in_right, R.anim.slide_out_left);
+        startActivity(intent, opts.toBundle());
+    }
+
+    // ---------------------------------------------------------
+    // TAB 3: SETTINGS
+    // ---------------------------------------------------------
+    private void setupSettingsTab() {
+        btnFpsAuto.setOnClickListener(v -> updateFpsTarget(0));
+        btnFps60.setOnClickListener(v -> updateFpsTarget(60));
+        btnFps90.setOnClickListener(v -> updateFpsTarget(90));
+        btnFps120.setOnClickListener(v -> updateFpsTarget(120));
+
+        switchAdaptiveRefresh.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isBindingUi) return;
+            persistSettingsFlag(cfg -> cfg.adaptiveRefreshRate = isChecked);
+        });
+
+        switchParallax.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isBindingUi) return;
+            persistSettingsFlag(cfg -> cfg.enableParallax = isChecked);
+        });
+
+        switchAutoCheckUpdates.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isBindingUi) return;
+            persistSettingsFlag(cfg -> cfg.autoCheckUpdates = isChecked);
+            if (isChecked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestNotificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+                }
+            }
+        });
+
+        findViewById(R.id.btnSettingsApplyWallpaper).setOnClickListener(v -> applyLiveWallpaper());
+        findViewById(R.id.btnClearCache).setOnClickListener(v -> clearUnusedCacheFiles());
+        findViewById(R.id.btnCheckUpdates).setOnClickListener(v -> updateManager.checkForUpdates(this, true));
+        findViewById(R.id.btnConfigurePat).setOnClickListener(v ->
+                updateManager.showPatPromptDialog(this, "GitHub Access Token",
+                        "Optional personal access token to raise API rate limits or access private pre-releases."));
+    }
+
+    private interface ConfigMutator {
+        void apply(WallpaperConfig cfg);
+    }
+
+    private void persistSettingsFlag(ConfigMutator mutator) {
+        WallpaperConfig saved = wallpaperRepo.getConfigSnapshot();
+        mutator.apply(saved);
+        mutator.apply(draftConfig);
+        wallpaperRepo.saveConfig(saved);
+        refreshHeaderAndSummary();
+    }
+
+    private void updateFpsTarget(int fps) {
+        persistSettingsFlag(cfg -> cfg.targetFps = fps);
+        refreshSettingsUi();
+    }
+
+    private void refreshSettingsUi() {
+        WallpaperConfig cfg = wallpaperRepo.getConfigSnapshot();
+        float maxHz = RefreshRateHelper.getMaxSupportedRefreshRate(this);
+        float activeTarget = RefreshRateHelper.resolveTargetFps(this, cfg, 0f);
+        tvHardwareRefreshBadge.setText(String.format(Locale.US, "Max %.0f Hz (Target %.0f fps)", maxHz, activeTarget));
+
+        isBindingUi = true;
+        try {
+            styleSelectableButton(btnFpsAuto, cfg.targetFps == 0);
+            styleSelectableButton(btnFps60, cfg.targetFps == 60);
+            styleSelectableButton(btnFps90, cfg.targetFps == 90);
+            styleSelectableButton(btnFps120, cfg.targetFps == 120);
+
+            btnFps90.setEnabled(maxHz >= 85f);
+            btnFps120.setEnabled(maxHz >= 110f);
+            btnFps90.setAlpha(maxHz >= 85f ? 1f : 0.45f);
+            btnFps120.setAlpha(maxHz >= 110f ? 1f : 0.45f);
+
+            switchAdaptiveRefresh.setChecked(cfg.adaptiveRefreshRate);
+            switchParallax.setChecked(cfg.enableParallax);
+            switchAutoCheckUpdates.setChecked(cfg.autoCheckUpdates);
+        } finally {
+            isBindingUi = false;
         }
 
-        if (visible) {
-            CounterModel active = counterRepo.getActiveWallpaperCounter();
-            if (active == null) {
-                CounterModel fallback = counterRepo.getPrimaryOrFirstCounter();
-                if (fallback != null) {
-                    counterRepo.setActiveWallpaperCounter(fallback.id);
-                    loadCounters();
+        boolean active = isDayDriftWallpaperActive();
+        tvSystemWallpaperState.setText(active
+                ? "Active on Home / Lock Screen"
+                : "Not currently set as system live wallpaper");
+        tvSystemWallpaperState.setTextColor(ContextCompat.getColor(
+                this, active ? R.color.primary : R.color.accent_amber));
+
+        tvAppVersion.setText("DayDrift v" + updateManager.getLocalVersionName(this));
+        computeCacheSizeAsync();
+    }
+
+    private void computeCacheSizeAsync() {
+        bgExecutor.execute(() -> {
+            long bytes = folderSize(getCacheDir()) + unusedWallpaperMediaBytes();
+            String label = String.format(Locale.US, "Cache: %.2f MB", bytes / (1024.0 * 1024.0));
+            mainHandler.post(() -> tvCacheSizeStatus.setText(label));
+        });
+    }
+
+    private long folderSize(File dir) {
+        if (dir == null || !dir.exists()) return 0L;
+        long total = 0L;
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File f : children) {
+                total += f.isDirectory() ? folderSize(f) : f.length();
+            }
+        }
+        return total;
+    }
+
+    private long unusedWallpaperMediaBytes() {
+        return unusedDirMediaBytes(new File(getFilesDir(), "wallpapers"))
+                + unusedDirMediaBytes(new File(getFilesDir(), "user_media"));
+    }
+
+    private long unusedDirMediaBytes(File dir) {
+        WallpaperConfig saved = wallpaperRepo.getConfig();
+        if (!dir.exists()) return 0L;
+        long total = 0L;
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                String p = f.getAbsolutePath();
+                boolean inUse = p.equals(saved.imageUri) || p.equals(saved.videoUri)
+                        || (draftConfig != null && (p.equals(draftConfig.imageUri) || p.equals(draftConfig.videoUri)));
+                if (!inUse) {
+                    total += f.length();
                 }
             }
         }
-
-        updateMasterToggleViews(visible);
-        updateStudioPreview();
-
-        Toast.makeText(this, visible ? "Live Wallpaper Counter: Enabled" : "Live Wallpaper Counter: Hidden (Wallpaper Only)", Toast.LENGTH_SHORT).show();
+        return total;
     }
 
-    private void updateMasterToggleViews(boolean visible) {
-        isUpdatingMasterToggle = true;
-        try {
-            if (switchCountersTabMaster != null) {
-                switchCountersTabMaster.setChecked(visible);
-            }
-            if (switchStudioMasterShowCounters != null) {
-                switchStudioMasterShowCounters.setChecked(visible);
-            }
-            if (tvMasterCounterStatus != null) {
-                tvMasterCounterStatus.setText(visible
-                        ? "Visible on lock screen & home screen"
-                        : "Hidden from wallpaper (Wallpaper only mode)");
-            }
-            if (tvStudioMasterCounterStatus != null) {
-                tvStudioMasterCounterStatus.setText(visible
-                        ? "Active counter is displayed on live wallpaper"
-                        : "Counter hidden (Pure wallpaper background)");
-            }
-        } finally {
-            isUpdatingMasterToggle = false;
-        }
-    }
-
-    private void initStudioDraft() {
-        WallpaperConfig savedConfig = wallpaperRepo.getConfig();
-        workingWallpaperConfig = WallpaperConfig.fromJsonObject(savedConfig.toJsonObject());
-
-        CounterModel savedCounter = counterRepo.getActiveWallpaperCounter();
-        if (savedCounter == null) {
-            savedCounter = counterRepo.getPrimaryOrFirstCounter();
-        }
-        if (savedCounter != null) {
-            workingCounterModel = CounterModel.fromJsonObject(savedCounter.toJsonObject());
-        } else {
-            workingCounterModel = new CounterModel("DayDrift Launch", System.currentTimeMillis() + (30L * 24 * 3600 * 1000), "🚀");
-        }
-        workingCounterModel.isVisibleOnWallpaper = true;
-
-        updateStudioPanelsAndControls();
-        updateStudioPreview();
-    }
-
-    private void updateStudioPanelsAndControls() {
-        if (workingWallpaperConfig != null) {
-            updateMasterToggleViews(workingWallpaperConfig.showCountersOnWallpaper);
-        }
-
-        AutoCompleteTextView menuBg = findViewById(R.id.menuBackgroundType);
-        String currentType = workingWallpaperConfig.backgroundType != null ? workingWallpaperConfig.backgroundType : WallpaperConfig.TYPE_GRADIENT;
-
-        if (WallpaperConfig.TYPE_SOLID.equals(currentType)) {
-            menuBg.setText("Solid Color", false);
-            updateBackgroundPanels(WallpaperConfig.TYPE_SOLID);
-            btnPickSolidColor.setBackgroundColor(workingWallpaperConfig.solidColor);
-        } else if (WallpaperConfig.TYPE_IMAGE.equals(currentType)) {
-            menuBg.setText("My Photos (Gallery)", false);
-            updateBackgroundPanels(WallpaperConfig.TYPE_IMAGE);
-        } else if (WallpaperConfig.TYPE_VIDEO.equals(currentType)) {
-            menuBg.setText("Video Live Wallpaper (.mp4)", false);
-            updateBackgroundPanels(WallpaperConfig.TYPE_VIDEO);
-            if (switchRestartVideoOnWake != null) {
-                switchRestartVideoOnWake.setChecked(workingWallpaperConfig.restartVideoOnScreenOn);
-            }
-            if (workingWallpaperConfig.videoUri != null) {
-                tvVideoStatus.setText(extractVideoDetails(workingWallpaperConfig.videoUri));
-            } else {
-                tvVideoStatus.setText("Choose any video from gallery to loop as live wallpaper.");
-            }
-        } else {
-            menuBg.setText("Gradient Wallpaper", false);
-            updateBackgroundPanels(WallpaperConfig.TYPE_GRADIENT);
-            if (workingWallpaperConfig.gradientConfig != null) {
-                ((Slider) findViewById(R.id.sliderBgAngle)).setValue(workingWallpaperConfig.gradientConfig.angle);
-                ((TextView) findViewById(R.id.tvBgAngle)).setText("Gradient Angle: " + workingWallpaperConfig.gradientConfig.angle + "°");
-                findViewById(R.id.btnBgStartColor).setBackgroundColor(workingWallpaperConfig.gradientConfig.startColor);
-                findViewById(R.id.btnBgEndColor).setBackgroundColor(workingWallpaperConfig.gradientConfig.endColor);
-            }
-        }
-    }
-
-    private void updateStudioPreview() {
-        boolean isVideo = WallpaperConfig.TYPE_VIDEO.equals(workingWallpaperConfig.backgroundType) && workingWallpaperConfig.videoUri != null;
-
-        if (isVideo) {
-            studioVideoTextureView.setVisibility(View.VISIBLE);
-            startStudioVideoPlayback();
-        } else {
-            stopStudioVideoPlayback();
-            studioVideoTextureView.setVisibility(View.GONE);
-        }
-
-        studioPreviewView.setConfig(workingWallpaperConfig, workingCounterModel);
-    }
-
-    private void updateBackgroundPanels(String type) {
-        panelGradientControls.setVisibility(WallpaperConfig.TYPE_GRADIENT.equals(type) ? View.VISIBLE : View.GONE);
-        btnPickSolidColor.setVisibility(WallpaperConfig.TYPE_SOLID.equals(type) ? View.VISIBLE : View.GONE);
-        panelUnsplash.setVisibility("UNSPLASH".equals(type) ? View.VISIBLE : View.GONE);
-        panelVideo.setVisibility(WallpaperConfig.TYPE_VIDEO.equals(type) ? View.VISIBLE : View.GONE);
-    }
-
-    private void switchTab(boolean showCounters) {
-        if (showCounters) {
-            containerCounters.setVisibility(View.VISIBLE);
-            containerStudio.setVisibility(View.GONE);
-            tabCounters.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.primary)));
-            tabCounters.setTextColor(getColor(R.color.bg_dark));
-            tabStudio.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.bg_surface_elevated)));
-            tabStudio.setTextColor(getColor(R.color.text_secondary));
-            stopStudioVideoPlayback();
-        } else {
-            containerCounters.setVisibility(View.GONE);
-            containerStudio.setVisibility(View.VISIBLE);
-            tabStudio.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.primary)));
-            tabStudio.setTextColor(getColor(R.color.bg_dark));
-            tabCounters.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(R.color.bg_surface_elevated)));
-            tabCounters.setTextColor(getColor(R.color.text_secondary));
-            if (!hasUnsavedChanges) {
-                initStudioDraft();
-            } else {
-                updateStudioPreview();
-            }
-        }
-    }
-
-    private void loadCounters() {
-        List<CounterModel> counters = counterRepo.getAllCounters();
-        counterAdapter.setCounters(counters);
-    }
-
-    private void searchUnsplash(String query) {
-        unsplashService.searchPhotos(query, new UnsplashService.SearchCallback() {
-            @Override
-            public void onSuccess(List<UnsplashService.PhotoItem> items) {
-                runOnUiThread(() -> unsplashAdapter.setItems(items));
-            }
-
-            @Override
-            public void onError(String message) {
-                runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show());
-            }
+    private void clearUnusedCacheFiles() {
+        bgExecutor.execute(() -> {
+            deleteRecursive(getCacheDir());
+            cleanUnusedMediaDir(new File(getFilesDir(), "wallpapers"));
+            cleanUnusedMediaDir(new File(getFilesDir(), "user_media"));
+            mainHandler.post(() -> {
+                Toast.makeText(this, "Unused cache cleaned", Toast.LENGTH_SHORT).show();
+                computeCacheSizeAsync();
+            });
         });
+    }
+
+    private void cleanUnusedMediaDir(File dir) {
+        WallpaperConfig saved = wallpaperRepo.getConfig();
+        File[] files = dir.exists() ? dir.listFiles() : null;
+        if (files != null) {
+            for (File f : files) {
+                String p = f.getAbsolutePath();
+                boolean inUse = p.equals(saved.imageUri) || p.equals(saved.videoUri)
+                        || (draftConfig != null && (p.equals(draftConfig.imageUri) || p.equals(draftConfig.videoUri)));
+                if (!inUse) {
+                    f.delete();
+                }
+            }
+        }
+    }
+
+    private void deleteRecursive(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File c : children) deleteRecursive(c);
+            }
+        } else {
+            file.delete();
+        }
+    }
+
+    // ---------------------------------------------------------
+    // HEADER, SYSTEM WALLPAPER CHECK & HELPERS
+    // ---------------------------------------------------------
+    private boolean isDayDriftWallpaperActive() {
+        try {
+            WallpaperManager wm = WallpaperManager.getInstance(this);
+            WallpaperInfo info = wm != null ? wm.getWallpaperInfo() : null;
+            return info != null && getPackageName().equals(info.getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void applyLiveWallpaper() {
+        if (hasUnsavedStudioChanges()) {
+            wallpaperRepo.saveConfig(draftConfig);
+            updateUnsavedBarVisibility();
+            refreshHeaderAndSummary();
+        }
+
+        try {
+            Intent intent = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+            intent.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                    new ComponentName(this, DayDriftWallpaperService.class));
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            try {
+                startActivity(new Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER));
+            } catch (Exception ex) {
+                Toast.makeText(this, "Open Android Wallpaper settings and choose DayDrift", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void refreshHeaderAndSummary() {
+        WallpaperConfig cfg = wallpaperRepo.getConfig();
+        float maxHz = RefreshRateHelper.getMaxSupportedRefreshRate(this);
+        float targetHz = RefreshRateHelper.resolveTargetFps(this, cfg, 0f);
+        tvHeaderHzBadge.setText(Math.round(targetHz) + " Hz");
+        tvHeaderSubtitle.setText(String.format(Locale.US, "Max Display %.0f Hz", maxHz));
+
+        boolean activeSystem = isDayDriftWallpaperActive();
+        String modeLabel;
+        if (WallpaperConfig.TYPE_MOTION.equals(cfg.backgroundType)) {
+            modeLabel = Math.round(targetHz) + " Hz Motion Shader (" + sceneDisplayName(cfg.motionScene) + ")";
+        } else if (WallpaperConfig.TYPE_VIDEO.equals(cfg.backgroundType)) {
+            modeLabel = Math.round(targetHz) + " fps Loop Video";
+        } else if (WallpaperConfig.TYPE_IMAGE.equals(cfg.backgroundType)) {
+            modeLabel = "High-Res Photo" + (cfg.blurRadius > 0 ? " + Blur" : "");
+        } else if (WallpaperConfig.TYPE_GRADIENT.equals(cfg.backgroundType)) {
+            modeLabel = "Gradient Canvas";
+        } else {
+            modeLabel = "Solid Color Canvas";
+        }
+
+        tvSummaryMode.setText(modeLabel);
+        CounterModel activeCounter = counterRepo.getActiveWallpaperCounter();
+        String counterDesc;
+        if (!cfg.showCountersOnWallpaper) {
+            counterDesc = "Counters hidden in Studio";
+        } else if (activeCounter != null) {
+            counterDesc = "Active counter: " + activeCounter.title;
+        } else {
+            counterDesc = "No counter selected (tap Set Active below)";
+        }
+        tvSummarySub.setText((activeSystem ? "Wallpaper live" : "Tap Apply to set wallpaper") + " • " + counterDesc);
+
+        dotSummaryStatus.setBackgroundResource(
+                activeSystem ? R.drawable.bg_pill_active : R.drawable.bg_pill);
+    }
+
+    private String sceneDisplayName(String sceneId) {
+        if (WallpaperConfig.SCENE_LIQUID.equals(sceneId)) return "Liquid";
+        if (WallpaperConfig.SCENE_STARFIELD.equals(sceneId)) return "Starfield";
+        if (WallpaperConfig.SCENE_NEON_WAVE.equals(sceneId)) return "Neon Wave";
+        if (WallpaperConfig.SCENE_PRISM_ORBIT.equals(sceneId)) return "Prism";
+        return "Aurora";
+    }
+
+    private void onRepositoriesChanged() {
+        refreshCountersList();
+        refreshHeaderAndSummary();
+        if (currentTabId == R.id.nav_studio) {
+            studioPreviewView.setConfig(draftConfig, counterRepo.getActiveWallpaperCounter());
+        }
+    }
+
+    private void styleSelectableButton(MaterialButton btn, boolean selected) {
+        if (btn == null) return;
+        if (selected) {
+            btn.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.primary)));
+            btn.setTextColor(ContextCompat.getColor(this, R.color.bg_dark));
+            btn.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.bg_dark)));
+            btn.setStrokeWidth(0);
+        } else {
+            btn.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.bg_surface_elevated)));
+            btn.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+            btn.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_secondary)));
+            btn.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.border_subtle)));
+            btn.setStrokeWidth(Math.max(1, (int) getResources().getDisplayMetrics().density));
+        }
+    }
+
+    private void styleAngleChip(MaterialButton chip, boolean selected) {
+        if (chip == null) return;
+        if (selected) {
+            chip.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.primary)));
+            chip.setTextColor(ContextCompat.getColor(this, R.color.bg_dark));
+        } else {
+            chip.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.bg_surface_elevated)));
+            chip.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        }
+    }
+
+    private void applyColorSwatch(MaterialButton btn, int color, String label) {
+        if (btn == null) return;
+        btn.setBackgroundTintList(ColorStateList.valueOf(color));
+        double lum = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0;
+        btn.setTextColor(lum > 0.58 ? Color.parseColor("#080A0F") : Color.parseColor("#F8FAFC"));
+        btn.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.glass_border)));
+        btn.setStrokeWidth(Math.max(1, (int) getResources().getDisplayMetrics().density));
+        btn.setText(label);
+    }
+
+    private float snapToStep(float value, float min, float max, float step) {
+        float clamped = Math.max(min, Math.min(max, value));
+        float snapped = Math.round((clamped - min) / step) * step + min;
+        return Math.max(min, Math.min(max, snapped));
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (containerStudio.getVisibility() == View.VISIBLE && WallpaperConfig.TYPE_VIDEO.equals(workingWallpaperConfig.backgroundType)) {
-            startStudioVideoPlayback();
+        refreshHeaderAndSummary();
+        if (currentTabId == R.id.nav_studio) {
+            syncStudioPreviewSurface();
+        } else if (currentTabId == R.id.nav_settings) {
+            refreshSettingsUi();
         }
+        mainHandler.removeCallbacks(liveCounterTickRunnable);
+        mainHandler.post(liveCounterTickRunnable);
     }
 
     @Override
     protected void onPause() {
-        stopStudioVideoPlayback();
+        mainHandler.removeCallbacks(liveCounterTickRunnable);
+        studioMotionView.setRunning(false);
+        releasePreviewVideoPlayer();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
-        stopStudioVideoPlayback();
-        ioExecutor.shutdown();
+        mainHandler.removeCallbacksAndMessages(null);
+        counterRepo.removeChangeListener(repoChangeListener);
+        wallpaperRepo.removeChangeListener(repoChangeListener);
+        releasePreviewVideoPlayer();
+        bgExecutor.shutdownNow();
         super.onDestroy();
     }
 }

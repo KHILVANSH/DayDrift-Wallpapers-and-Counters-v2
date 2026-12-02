@@ -16,15 +16,18 @@
         android:textStyle="bold"
         android:layout_marginBottom="14dp" />
 
-    <!-- Button to explicitly clear / set emoji to None -->
+    <!-- Button to explicitly clear / set badge to None -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnNoEmoji"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="🚫  No Emoji (Set to None)"
+        android:text="Remove Icon Badge"
         android:textAllCaps="false"
         android:textColor="@color/text_primary"
         android:backgroundTint="@color/bg_surface_elevated"
+        app:icon="@drawable/ic_close"
+        app:iconSize="16dp"
+        app:iconTint="@color/text_secondary"
         app:strokeColor="@color/border_card"
         app:strokeWidth="1dp"
         app:cornerRadius="14dp"

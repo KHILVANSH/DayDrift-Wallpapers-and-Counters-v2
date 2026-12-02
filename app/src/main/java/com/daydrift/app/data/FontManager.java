@@ -52,6 +52,7 @@ public class FontManager {
     private final List<FontItem> allFonts = new ArrayList<>();
     private final Map<String, FontItem> fontMap = new HashMap<>();
     private final LruCache<String, Typeface> typefaceCache = new LruCache<>(160);
+    private volatile boolean systemFontsScanned = false;
 
     public static synchronized FontManager getInstance() {
         if (instance == null) {
@@ -67,6 +68,10 @@ public class FontManager {
     public void init(Context ctx) {
         if (ctx != null) {
             this.context = ctx.getApplicationContext();
+            if (!systemFontsScanned) {
+                systemFontsScanned = true;
+                java.util.concurrent.Executors.newSingleThreadExecutor().execute(this::scanSystemFontsDirectory);
+            }
         }
     }
 
@@ -127,7 +132,6 @@ public class FontManager {
         addAssetFont("haettenschweiler", "Haettenschweiler", CAT_DISPLAY, "Haettenschweiler.ttf", Typeface.BOLD, 800);
         addAssetFont("bungee", "Bungee Chunky Block", CAT_DISPLAY, "Bungee.ttf", Typeface.BOLD, 900);
         addAssetFont("elephant", "Elephant Poster", CAT_DISPLAY, "Elephant.ttf", Typeface.BOLD, 900);
-        addAssetFont("showcard", "Showcard Gothic", CAT_DISPLAY, "ShowcardGothic.ttf", Typeface.BOLD, 900);
         addAssetFont("broadway", "Broadway Deco", CAT_DISPLAY, "Broadway.ttf", Typeface.BOLD, 800);
         addAssetFont("ravie", "Ravie Funky", CAT_DISPLAY, "Ravie.ttf", Typeface.BOLD, 900);
         addAssetFont("snap-itc", "Snap ITC Expressive", CAT_DISPLAY, "SnapITC.ttf", Typeface.BOLD, 800);
@@ -164,7 +168,6 @@ public class FontManager {
         addAssetFont("ocra", "OCR-A Extended Terminal", CAT_CYBER, "OCRA-Extended.ttf", Typeface.NORMAL, 500);
         addAssetFont("consolas-bold", "Consolas Bold", CAT_CYBER, "Consolas-Bold.ttf", Typeface.BOLD, 700);
         addAssetFont("consolas", "Consolas Mono", CAT_CYBER, "Consolas-Regular.ttf", Typeface.NORMAL, 400);
-        addAssetFont("lucida-console", "Lucida Console", CAT_CYBER, "LucidaConsole.ttf", Typeface.NORMAL, 400);
 
         // ═══════════════════════════════════════════════════════════════════════════
         // 5. HANDWRITTEN & SCRIPT (Calligraphy, Signature, Brush, Elegant Cursive)
@@ -198,7 +201,6 @@ public class FontManager {
         addAssetFont("bauhaus93", "Bauhaus 1993", CAT_RETRO, "Bauhaus93.ttf", Typeface.BOLD, 800);
         addAssetFont("jokerman", "Jokerman Party", CAT_RETRO, "Jokerman.ttf", Typeface.BOLD, 700);
         addAssetFont("chiller", "Chiller Horror", CAT_RETRO, "Chiller.ttf", Typeface.BOLD, 700);
-        addAssetFont("viner-hand", "Viner Hand ITC", CAT_RETRO, "VinerHand.ttf", Typeface.NORMAL, 500);
         addAssetFont("old-english", "Old English Gothic", CAT_RETRO, "OldEnglish.ttf", Typeface.BOLD, 800);
         addAssetFont("papyrus", "Papyrus Ancient", CAT_RETRO, "Papyrus.ttf", Typeface.NORMAL, 500);
         addAssetFont("tempus-sans", "Tempus Sans ITC", CAT_RETRO, "TempusSans.ttf", Typeface.NORMAL, 500);
@@ -222,14 +224,10 @@ public class FontManager {
         addSystemFont("monospace-regular", "System Monospace", CAT_SYSTEM, "monospace", Typeface.NORMAL);
         addSystemFont("casual-bold", "System Casual Bold", CAT_SYSTEM, "casual", Typeface.BOLD);
         addSystemFont("cursive-bold", "System Cursive Bold", CAT_SYSTEM, "cursive", Typeface.BOLD);
-
-        // ═══════════════════════════════════════════════════════════════════════════
-        // 8. Scan device local fonts folder for extra OEM device fonts
-        // ═══════════════════════════════════════════════════════════════════════════
-        scanSystemFontsDirectory();
     }
 
     private void scanSystemFontsDirectory() {
+        List<FontItem> discovered = new ArrayList<>();
         try {
             File dir = new File("/system/fonts");
             if (dir.exists() && dir.isDirectory()) {
@@ -246,36 +244,37 @@ public class FontManager {
                                 && !fname.equals("NotoSerif-Regular.ttf") && fname.length() > 25)
                             continue;
 
-                        try {
-                            Typeface testTf = Typeface.createFromFile(file);
-                            if (testTf != null) {
-                                String cleanName = fname.replace(".ttf", "").replace(".otf", "").replace("-", " ");
-                                String id = "sys-" + fname;
-                                if (!fontMap.containsKey(id.toLowerCase(Locale.ROOT))) {
-                                    String cat = CAT_SYSTEM;
-                                    if (fname.contains("Mono"))
-                                        cat = CAT_CYBER;
-                                    else if (fname.contains("Serif"))
-                                        cat = CAT_SERIF;
-                                    else if (fname.contains("Script") || fname.contains("Casual"))
-                                        cat = CAT_SCRIPT;
-                                    FontItem item = new FontItem(id, cleanName, cat, null, "sans-serif",
-                                            Typeface.NORMAL, file.getAbsolutePath(), 400, false);
-                                    allFonts.add(item);
-                                    fontMap.put(id.toLowerCase(Locale.ROOT), item);
-                                }
-                            }
-                        } catch (Exception ignored) {
-                        }
+                        String id = "sys-" + fname;
+                        String cleanName = fname.replace(".ttf", "").replace(".otf", "").replace("-", " ");
+                        String cat = CAT_SYSTEM;
+                        if (fname.contains("Mono"))
+                            cat = CAT_CYBER;
+                        else if (fname.contains("Serif"))
+                            cat = CAT_SERIF;
+                        else if (fname.contains("Script") || fname.contains("Casual"))
+                            cat = CAT_SCRIPT;
+                        discovered.add(new FontItem(id, cleanName, cat, null, "sans-serif",
+                                Typeface.NORMAL, file.getAbsolutePath(), 400, false));
                     }
                 }
             }
         } catch (Exception ignored) {
         }
+
+        if (!discovered.isEmpty()) {
+            synchronized (this) {
+                for (FontItem item : discovered) {
+                    if (!fontMap.containsKey(item.id.toLowerCase(Locale.ROOT))) {
+                        allFonts.add(item);
+                        fontMap.put(item.id.toLowerCase(Locale.ROOT), item);
+                    }
+                }
+            }
+        }
     }
 
-    public List<FontItem> getAllFonts() {
-        return Collections.unmodifiableList(allFonts);
+    public synchronized List<FontItem> getAllFonts() {
+        return Collections.unmodifiableList(new ArrayList<>(allFonts));
     }
 
     public List<String> getCategories() {
@@ -291,7 +290,7 @@ public class FontManager {
         return list;
     }
 
-    public List<FontItem> filterFonts(String category, String query) {
+    public synchronized List<FontItem> filterFonts(String category, String query) {
         boolean matchAllCats = category == null || category.isEmpty() || CAT_ALL.equalsIgnoreCase(category);
         boolean hasQuery = query != null && !query.trim().isEmpty();
         String q = hasQuery ? query.toLowerCase(Locale.ROOT).trim() : null;
@@ -312,6 +311,11 @@ public class FontManager {
             results.add(item);
         }
         return results;
+    }
+
+    public synchronized FontItem getFontItem(String fontId) {
+        if (fontId == null) return null;
+        return fontMap.get(fontId.toLowerCase(Locale.ROOT).trim());
     }
 
     public List<FontItem> searchFonts(String query) {

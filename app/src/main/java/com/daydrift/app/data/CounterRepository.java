@@ -6,8 +6,8 @@ import com.daydrift.app.model.CounterModel;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class CounterRepository {
     private static final String PREF_NAME = "daydrift_counters_pref";
@@ -16,16 +16,15 @@ public class CounterRepository {
 
     private final SharedPreferences prefs;
     private final List<CounterModel> cachedCounters = new ArrayList<>();
-    private final List<Runnable> listeners = new ArrayList<>();
+    private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     private CounterRepository(Context context) {
         prefs = context.getApplicationContext().getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         loadFromPrefs();
         if (cachedCounters.isEmpty()) {
-            // Seed a starter event
             CounterModel defaultCounter = new CounterModel();
-            defaultCounter.title = "DayDrift Launch";
-            defaultCounter.emoji = "🚀";
+            defaultCounter.title = "New Year";
+            defaultCounter.emoji = "🎯";
             defaultCounter.targetTimestamp = System.currentTimeMillis() + (30L * 24 * 3600 * 1000);
             cachedCounters.add(defaultCounter);
             saveToPrefs();
@@ -49,9 +48,7 @@ public class CounterRepository {
                     JSONObject obj = arr.getJSONObject(i);
                     cachedCounters.add(CounterModel.fromJsonObject(obj));
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+            } catch (Exception ignored) {}
         }
     }
 
@@ -75,7 +72,7 @@ public class CounterRepository {
     public synchronized CounterModel getActiveWallpaperCounter() {
         for (CounterModel model : cachedCounters) {
             if (model.isVisibleOnWallpaper) {
-                return model;
+                return CounterModel.fromJsonObject(model.toJsonObject());
             }
         }
         return null;
@@ -87,7 +84,7 @@ public class CounterRepository {
             return active;
         }
         if (!cachedCounters.isEmpty()) {
-            return cachedCounters.get(0);
+            return CounterModel.fromJsonObject(cachedCounters.get(0).toJsonObject());
         }
         return null;
     }
@@ -100,23 +97,24 @@ public class CounterRepository {
     }
 
     public synchronized void saveCounter(CounterModel counter) {
-        if (counter.isVisibleOnWallpaper) {
+        CounterModel savedCopy = CounterModel.fromJsonObject(counter.toJsonObject());
+        if (savedCopy.isVisibleOnWallpaper) {
             for (CounterModel m : cachedCounters) {
-                if (!m.id.equals(counter.id)) {
+                if (!m.id.equals(savedCopy.id)) {
                     m.isVisibleOnWallpaper = false;
                 }
             }
         }
         boolean found = false;
         for (int i = 0; i < cachedCounters.size(); i++) {
-            if (cachedCounters.get(i).id.equals(counter.id)) {
-                cachedCounters.set(i, counter);
+            if (cachedCounters.get(i).id.equals(savedCopy.id)) {
+                cachedCounters.set(i, savedCopy);
                 found = true;
                 break;
             }
         }
         if (!found) {
-            cachedCounters.add(0, counter);
+            cachedCounters.add(0, savedCopy);
         }
         saveToPrefs();
     }
@@ -149,13 +147,13 @@ public class CounterRepository {
         saveToPrefs();
     }
 
-    public synchronized void addChangeListener(Runnable listener) {
+    public void addChangeListener(Runnable listener) {
         if (!listeners.contains(listener)) {
             listeners.add(listener);
         }
     }
 
-    public synchronized void removeChangeListener(Runnable listener) {
+    public void removeChangeListener(Runnable listener) {
         listeners.remove(listener);
     }
 

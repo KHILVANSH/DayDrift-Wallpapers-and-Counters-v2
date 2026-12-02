@@ -16,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.Html;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -30,6 +31,7 @@ import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
 import com.daydrift.app.R;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.ConnectionPool;
@@ -73,6 +75,17 @@ public class UpdateManager {
     private static final String DOWNLOAD_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36";
 
+    private static final OkHttpClient SHARED_CLIENT = new OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .retryOnConnectionFailure(true)
+            .connectionPool(new ConnectionPool(5, 5, TimeUnit.MINUTES))
+            .protocols(Arrays.asList(Protocol.HTTP_2, Protocol.HTTP_1_1))
+            .build();
+
     private final OkHttpClient client;
     private final Handler mainHandler;
 
@@ -92,16 +105,7 @@ public class UpdateManager {
     }
 
     public UpdateManager() {
-        this.client = new OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .writeTimeout(60, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .retryOnConnectionFailure(true)
-                .connectionPool(new ConnectionPool(5, 5, TimeUnit.MINUTES))
-                .protocols(Arrays.asList(Protocol.HTTP_2, Protocol.HTTP_1_1))
-                .build();
+        this.client = SHARED_CLIENT;
         this.mainHandler = new Handler(Looper.getMainLooper());
     }
 
@@ -154,8 +158,8 @@ public class UpdateManager {
             }
             PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent, flags);
 
-            String title = "🚀 DayDrift " + (tagName != null && !tagName.isEmpty() ? tagName : "Update") + " Available";
-            String previewText = "New typography & performance update is ready to install!";
+            String title = "DayDrift " + (tagName != null && !tagName.isEmpty() ? tagName : "Update") + " Available";
+            String previewText = "A new DayDrift update is ready to install.";
             String notes = releaseNotes != null && !releaseNotes.trim().isEmpty() ? releaseNotes
                     : "Tap to download and install the latest update directly!";
 
@@ -376,7 +380,7 @@ public class UpdateManager {
      */
     public static CharSequence formatChangelog(String markdown) {
         if (markdown == null || markdown.trim().isEmpty()) {
-            return "✨ General stability, layout alignment, and typography improvements.";
+            return "General stability, 120Hz engine, and UI refinements.";
         }
 
         StringBuilder html = new StringBuilder();
@@ -551,13 +555,8 @@ public class UpdateManager {
             long expectedSize, TextView tvStatus, TextView tvSpeed, ProgressBar progressBar,
             TextView tvSize, TextView tvPercent) {
 
-        // Primary: Direct Fastly CDN URL; Secondary: Cloudflare edge proxy mirror for regions with ISP throttling
-        String[] candidates;
-        if (apkUrl.contains("github.com") && !apkUrl.contains("ghproxy.net")) {
-            candidates = new String[] { apkUrl, "https://ghproxy.net/" + apkUrl };
-        } else {
-            candidates = new String[] { apkUrl };
-        }
+        // Download directly over HTTPS from GitHub Release CDN
+        String[] candidates = new String[] { apkUrl };
 
         tryDownloadCandidate(activity, dialog, candidates, 0, tagName, expectedSize,
                 tvStatus, tvSpeed, progressBar, tvSize, tvPercent);
@@ -714,6 +713,21 @@ public class UpdateManager {
 
     private void installApk(Activity activity, File apkFile) {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !activity.getPackageManager().canRequestPackageInstalls()) {
+                new MaterialAlertDialogBuilder(activity, R.style.ThemeOverlay_DayDrift_AlertDialog)
+                        .setTitle("Allow App Installs")
+                        .setMessage("Enable \"Install unknown apps\" for DayDrift to finish installing the downloaded update.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Open Settings", (d, w) -> {
+                            Intent settingsIntent = new Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + activity.getPackageName()));
+                            activity.startActivity(settingsIntent);
+                        })
+                        .show();
+                return;
+            }
             Uri apkUri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", apkFile);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
@@ -726,18 +740,29 @@ public class UpdateManager {
 
     public String getLocalVersionName(Context context) {
         try {
-            PackageInfo pInfo = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
-            return pInfo.versionName != null ? pInfo.versionName : "2.0.0";
+            PackageInfo pInfo;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pInfo = context.getPackageManager().getPackageInfo(
+                        context.getPackageName(), PackageManager.PackageInfoFlags.of(0));
+            } else {
+                pInfo = getLegacyPackageInfo(context);
+            }
+            return pInfo.versionName != null ? pInfo.versionName : "3.0.0";
         } catch (Exception ignored) {
-            return "2.0.0";
+            return "3.0.0";
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private PackageInfo getLegacyPackageInfo(Context context) throws PackageManager.NameNotFoundException {
+        return context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
     }
 
     public boolean isNewerVersion(String remoteTag, String localVersion) {
         if (remoteTag == null || localVersion == null)
             return false;
-        String cleanRemote = remoteTag.trim().toLowerCase().replaceAll("[^0-9.]", "");
-        String cleanLocal = localVersion.trim().toLowerCase().replaceAll("[^0-9.]", "");
+        String cleanRemote = remoteTag.trim().toLowerCase(Locale.ROOT).replaceAll("[^0-9.]", "");
+        String cleanLocal = localVersion.trim().toLowerCase(Locale.ROOT).replaceAll("[^0-9.]", "");
 
         String[] remoteParts = cleanRemote.split("\\.");
         String[] localParts = cleanLocal.split("\\.");

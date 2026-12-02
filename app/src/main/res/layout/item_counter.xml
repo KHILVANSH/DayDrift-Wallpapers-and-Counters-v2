@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cardCounterRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -16,10 +17,10 @@
 
         <TextView
             android:id="@+id/itemEmoji"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
             android:text="🎯"
-            android:textSize="26sp"
+            android:textSize="22sp"
             android:gravity="center"
             android:background="@drawable/bg_pill" />
 
@@ -28,10 +29,11 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical"
-            android:layout_marginStart="14dp">
+            android:layout_marginStart="14dp"
+            android:layout_marginEnd="10dp">
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical">
@@ -40,22 +42,25 @@
                     android:id="@+id/itemTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="DayDrift Launch"
+                    android:maxWidth="170dp"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="New Year"
                     android:textColor="@color/text_primary"
-                    android:textSize="17sp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/itemModeBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="⏳ COUNTDOWN"
-                    android:textSize="9sp"
+                    android:text="Countdown"
+                    android:textSize="10sp"
                     android:textStyle="bold"
                     android:textColor="@color/primary"
-                    android:background="@drawable/bg_pill"
-                    android:paddingStart="6dp"
-                    android:paddingEnd="6dp"
+                    android:background="@drawable/bg_chip_surface"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp"
                     android:paddingTop="2dp"
                     android:paddingBottom="2dp"
                     android:layout_marginStart="8dp" />
@@ -65,27 +70,44 @@
                 android:id="@+id/itemTargetDate"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Target: Dec 31, 2026"
+                android:text="Dec 31, 2026"
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:layout_marginTop="2dp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/itemRemaining"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="48d"
-            android:textColor="@color/primary"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:orientation="vertical"
+            android:gravity="end">
+
+            <TextView
+                android:id="@+id/itemRemaining"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:text="48d"
+                android:textColor="@color/primary"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/itemSubClock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:text="04:12:09"
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="@color/border_card"
-        android:layout_marginTop="12dp"
+        android:background="@color/border_subtle"
+        android:layout_marginTop="14dp"
         android:layout_marginBottom="12dp" />
 
     <LinearLayout
@@ -98,29 +120,37 @@
             android:id="@+id/btnWallpaperStatus"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:text="✓ Active on Wallpaper"
+            android:text="Active on Wallpaper"
             android:textAllCaps="false"
             android:textSize="12sp"
             android:textStyle="bold"
             android:paddingStart="12dp"
-            android:paddingEnd="12dp"
+            android:paddingEnd="14dp"
             android:paddingTop="0dp"
             android:paddingBottom="0dp"
+            android:minHeight="0dp"
+            app:icon="@drawable/ic_check"
+            app:iconSize="15dp"
+            app:iconPadding="6dp"
             app:cornerRadius="18dp"
             android:backgroundTint="@color/primary"
-            android:textColor="@color/bg_dark" />
+            android:textColor="@color/bg_dark"
+            app:iconTint="@color/bg_dark" />
 
         <View
             android:layout_width="0dp"
-            android:layout_height="0dp"
+            android:layout_height="1dp"
             android:layout_weight="1" />
 
         <ImageButton
             android:id="@+id/btnEdit"
             android:layout_width="36dp"
             android:layout_height="36dp"
+            android:contentDescription="Edit counter"
             android:background="@drawable/bg_pill"
-            android:src="@android:drawable/ic_menu_edit"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_edit"
             app:tint="@color/text_primary"
             android:layout_marginEnd="8dp" />
 
@@ -128,9 +158,11 @@
             android:id="@+id/btnDelete"
             android:layout_width="36dp"
             android:layout_height="36dp"
+            android:contentDescription="Delete counter"
             android:background="@drawable/bg_pill"
-            android:src="@android:drawable/ic_menu_delete"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_delete"
             app:tint="@color/text_muted" />
     </LinearLayout>
 </LinearLayout>
-

@@ -4,8 +4,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import com.daydrift.app.model.WallpaperConfig;
 import org.json.JSONObject;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class WallpaperRepository {
     private static final String PREF_NAME = "daydrift_wallpaper_pref";
@@ -13,8 +13,8 @@ public class WallpaperRepository {
     private static WallpaperRepository instance;
 
     private final SharedPreferences prefs;
-    private WallpaperConfig cachedConfig;
-    private final List<Runnable> listeners = new ArrayList<>();
+    private volatile WallpaperConfig cachedConfig;
+    private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     private WallpaperRepository(Context context) {
         prefs = context.getApplicationContext().getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
@@ -41,26 +41,32 @@ public class WallpaperRepository {
         }
     }
 
-    public synchronized WallpaperConfig getConfig() {
-        if (cachedConfig == null) {
-            cachedConfig = new WallpaperConfig();
+    public WallpaperConfig getConfig() {
+        WallpaperConfig cfg = cachedConfig;
+        if (cfg == null) {
+            cfg = new WallpaperConfig();
+            cachedConfig = cfg;
         }
-        return cachedConfig;
+        return cfg;
+    }
+
+    public WallpaperConfig getConfigSnapshot() {
+        return getConfig().copy();
     }
 
     public synchronized void saveConfig(WallpaperConfig config) {
-        this.cachedConfig = config;
-        prefs.edit().putString(KEY_CONFIG, config.toJsonObject().toString()).apply();
+        this.cachedConfig = config.copy();
+        prefs.edit().putString(KEY_CONFIG, this.cachedConfig.toJsonObject().toString()).apply();
         notifyListeners();
     }
 
-    public synchronized void addChangeListener(Runnable listener) {
+    public void addChangeListener(Runnable listener) {
         if (!listeners.contains(listener)) {
             listeners.add(listener);
         }
     }
 
-    public synchronized void removeChangeListener(Runnable listener) {
+    public void removeChangeListener(Runnable listener) {
         listeners.remove(listener);
     }
 
@@ -72,4 +78,3 @@ public class WallpaperRepository {
         }
     }
 }
-
