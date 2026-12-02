@@ -13,6 +13,7 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Build;
@@ -25,6 +26,7 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -57,6 +59,7 @@ import com.daydrift.app.model.CounterModel;
 import com.daydrift.app.model.GradientConfig;
 import com.daydrift.app.model.WallpaperConfig;
 import com.daydrift.app.render.GLMotionTextureView;
+import com.daydrift.app.service.DayDriftLockWallpaperService;
 import com.daydrift.app.service.DayDriftWallpaperService;
 import com.daydrift.app.util.RefreshRateHelper;
 import com.daydrift.app.util.VideoSanitizer;
@@ -108,6 +111,8 @@ public class MainActivity extends AppCompatActivity {
 
     // Tab 2: Studio Preview & Unsaved Bar
     private LinearLayout studioLayoutRoot;
+    private MaterialButton btnStudioTargetHome, btnStudioTargetLock;
+    private ImageButton btnSyncScreenWallpaper;
     private FrameLayout phoneMockupFrame;
     private GLMotionTextureView studioMotionView;
     private TextureView studioVideoTextureView;
@@ -162,10 +167,14 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvAppVersion;
 
     // Working state
+    private String activeStudioTarget = WallpaperRepository.TARGET_HOME;
+    private WallpaperConfig homeDraftConfig;
+    private WallpaperConfig lockDraftConfig;
     private WallpaperConfig draftConfig;
     private boolean isBindingUi = false;
     private boolean isPreviewTouchLocked = true;
     private boolean isUnsplashSubMode = false;
+    private boolean isActivityResumed = false;
 
     // Video studio preview playback
     private MediaPlayer previewMediaPlayer;
@@ -212,7 +221,9 @@ public class MainActivity extends AppCompatActivity {
         counterRepo = CounterRepository.getInstance(this);
         unsplashService = new UnsplashService();
         updateManager = new UpdateManager();
-        draftConfig = wallpaperRepo.getConfigSnapshot();
+        homeDraftConfig = wallpaperRepo.getConfigSnapshot(WallpaperRepository.TARGET_HOME);
+        lockDraftConfig = wallpaperRepo.getConfigSnapshot(WallpaperRepository.TARGET_LOCK);
+        draftConfig = homeDraftConfig;
         RefreshRateHelper.applyWindowPreferredRefreshRate(this, draftConfig);
 
         registerActivityLaunchers();
@@ -304,6 +315,9 @@ public class MainActivity extends AppCompatActivity {
 
         // Studio tab
         studioLayoutRoot = findViewById(R.id.studioLayoutRoot);
+        btnStudioTargetHome = findViewById(R.id.btnStudioTargetHome);
+        btnStudioTargetLock = findViewById(R.id.btnStudioTargetLock);
+        btnSyncScreenWallpaper = findViewById(R.id.btnSyncScreenWallpaper);
         phoneMockupFrame = findViewById(R.id.phoneMockupFrame);
         if (phoneMockupFrame != null) {
             phoneMockupFrame.setClipToOutline(true);
@@ -507,8 +521,13 @@ public class MainActivity extends AppCompatActivity {
             }
 
             @Override
-            public void onToggleWallpaper(CounterModel counter) {
-                counterRepo.toggleWallpaperCounter(counter.id);
+            public void onToggleHomeWallpaper(CounterModel counter) {
+                counterRepo.toggleWallpaperCounterForScreen(counter.id, WallpaperRepository.TARGET_HOME);
+            }
+
+            @Override
+            public void onToggleLockWallpaper(CounterModel counter) {
+                counterRepo.toggleWallpaperCounterForScreen(counter.id, WallpaperRepository.TARGET_LOCK);
             }
         });
         recyclerCounters.setAdapter(counterAdapter);
@@ -536,17 +555,32 @@ public class MainActivity extends AppCompatActivity {
         // Preview controls
         studioPreviewView.setInteractive(!isPreviewTouchLocked);
         studioPreviewView.setOnTransformChangeListener((x, y, scale, rot) -> {
-            CounterModel active = counterRepo.getActiveWallpaperCounter();
+            CounterModel active = counterRepo.getActiveWallpaperCounterForScreen(activeStudioTarget);
             if (active != null) {
-                active.xOffset = x;
-                active.yOffset = y;
-                active.scale = scale;
-                active.rotation = rot;
-                pendingTransformSave = active;
-                mainHandler.removeCallbacks(debouncedSaveTransform);
-                mainHandler.postDelayed(debouncedSaveTransform, 250L);
+                CounterModel real = null;
+                for (CounterModel c : counterRepo.getAllCounters()) {
+                    if (c.id.equals(active.id)) {
+                        real = CounterModel.fromJsonObject(c.toJsonObject());
+                        break;
+                    }
+                }
+                if (real != null) {
+                    real.xOffset = x;
+                    real.yOffset = y;
+                    real.scale = scale;
+                    real.rotation = rot;
+                    pendingTransformSave = real;
+                    mainHandler.removeCallbacks(debouncedSaveTransform);
+                    mainHandler.postDelayed(debouncedSaveTransform, 250L);
+                }
             }
         });
+
+        btnStudioTargetHome.setOnClickListener(v -> switchStudioTarget(WallpaperRepository.TARGET_HOME));
+        btnStudioTargetLock.setOnClickListener(v -> switchStudioTarget(WallpaperRepository.TARGET_LOCK));
+        if (btnSyncScreenWallpaper != null) {
+            btnSyncScreenWallpaper.setOnClickListener(v -> showSyncScreenDialog());
+        }
 
         btnToggleTouchLock.setOnClickListener(v -> {
             isPreviewTouchLocked = !isPreviewTouchLocked;
@@ -557,14 +591,15 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnEnlargePreview).setOnClickListener(v -> openEnlargedPreview());
 
         findViewById(R.id.btnSaveChanges).setOnClickListener(v -> {
-            wallpaperRepo.saveConfig(draftConfig);
-            updateUnsavedBarVisibility();
-            refreshHeaderAndSummary();
-            Toast.makeText(this, "Wallpaper configuration saved", Toast.LENGTH_SHORT).show();
+            saveBothStudioDrafts();
+            Toast.makeText(this, "Wallpaper configurations saved", Toast.LENGTH_SHORT).show();
         });
 
         findViewById(R.id.btnDiscardChanges).setOnClickListener(v -> {
-            draftConfig = wallpaperRepo.getConfigSnapshot();
+            homeDraftConfig = wallpaperRepo.getConfigSnapshot(WallpaperRepository.TARGET_HOME);
+            lockDraftConfig = wallpaperRepo.getConfigSnapshot(WallpaperRepository.TARGET_LOCK);
+            draftConfig = WallpaperRepository.isLockTarget(activeStudioTarget) ? lockDraftConfig : homeDraftConfig;
+            currentVideoPathLoaded = null;
             isUnsplashSubMode = false;
             bindStudioFromConfig();
             Toast.makeText(this, "Draft edits discarded", Toast.LENGTH_SHORT).show();
@@ -982,8 +1017,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void bindStudioFromConfig() {
-        if (draftConfig == null)
-            draftConfig = wallpaperRepo.getConfigSnapshot();
+        if (homeDraftConfig == null)
+            homeDraftConfig = wallpaperRepo.getConfigSnapshot(WallpaperRepository.TARGET_HOME);
+        if (lockDraftConfig == null)
+            lockDraftConfig = wallpaperRepo.getConfigSnapshot(WallpaperRepository.TARGET_LOCK);
+        boolean isLockTarget = WallpaperRepository.isLockTarget(activeStudioTarget);
+        draftConfig = isLockTarget ? lockDraftConfig : homeDraftConfig;
+
+        styleSelectableButton(btnStudioTargetHome, !isLockTarget);
+        styleSelectableButton(btnStudioTargetLock, isLockTarget);
+
         isBindingUi = true;
         try {
             // Master counter switch
@@ -1101,23 +1144,24 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void syncStudioPreviewSurface() {
-        CounterModel activeCounter = counterRepo.getActiveWallpaperCounter();
+        CounterModel activeCounter = counterRepo.getActiveWallpaperCounterForScreen(activeStudioTarget);
         studioPreviewView.setConfig(draftConfig, activeCounter);
 
         String type = draftConfig.backgroundType != null ? draftConfig.backgroundType : WallpaperConfig.TYPE_MOTION;
         boolean isMotion = WallpaperConfig.TYPE_MOTION.equals(type);
         boolean isVideo = WallpaperConfig.TYPE_VIDEO.equals(type);
+        boolean canPlay = isActivityResumed && hasWindowFocus() && currentTabId == R.id.nav_studio;
 
         studioMotionView.setVisibility(isMotion ? View.VISIBLE : View.GONE);
         if (isMotion) {
             studioMotionView.setConfig(draftConfig);
-            studioMotionView.setRunning(currentTabId == R.id.nav_studio);
+            studioMotionView.setRunning(canPlay);
         } else {
             studioMotionView.setRunning(false);
         }
 
         studioVideoTextureView.setVisibility(isVideo ? View.VISIBLE : View.GONE);
-        if (isVideo && currentTabId == R.id.nav_studio) {
+        if (isVideo && canPlay) {
             startPreviewVideoPlayer();
         } else {
             pausePreviewVideo();
@@ -1148,13 +1192,18 @@ public class MainActivity extends AppCompatActivity {
             previewMediaPlayer.setDataSource(draftConfig.videoUri);
             previewMediaPlayer.setSurface(previewVideoSurface);
             previewMediaPlayer.setLooping(true);
+            previewMediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
+                    .build());
             previewMediaPlayer.setVolume(0f, 0f);
             previewMediaPlayer.setOnPreparedListener(mp -> {
                 applyVideoCenterCropTransform();
                 VideoSanitizer.VideoMetadata meta = VideoSanitizer.probeVideo(draftConfig.videoUri);
                 float fps = RefreshRateHelper.resolveTargetFps(this, draftConfig, meta != null ? meta.fps : 60f);
                 RefreshRateHelper.applySurfaceFrameRate(previewVideoSurface, fps, true);
-                if (!isPreviewVideoPaused && currentTabId == R.id.nav_studio) {
+                if (!isPreviewVideoPaused && isActivityResumed && hasWindowFocus()
+                        && currentTabId == R.id.nav_studio) {
                     mp.start();
                 }
             });
@@ -1252,11 +1301,67 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void switchStudioTarget(String target) {
+        String normalized = WallpaperRepository.isLockTarget(target)
+                ? WallpaperRepository.TARGET_LOCK
+                : WallpaperRepository.TARGET_HOME;
+        if (normalized.equals(activeStudioTarget)) {
+            return;
+        }
+        activeStudioTarget = normalized;
+        draftConfig = WallpaperRepository.isLockTarget(normalized) ? lockDraftConfig : homeDraftConfig;
+        currentVideoPathLoaded = null;
+        isUnsplashSubMode = false;
+        bindStudioFromConfig();
+    }
+
+    private void showSyncScreenDialog() {
+        String[] options = new String[] {
+                "Copy Home Screen → Lock Screen",
+                "Copy Lock Screen → Home Screen"
+        };
+        new MaterialAlertDialogBuilder(this, R.style.ThemeOverlay_DayDrift_AlertDialog)
+                .setTitle("Copy Wallpaper Setup")
+                .setItems(options, (d, which) -> {
+                    if (which == 0) {
+                        lockDraftConfig = homeDraftConfig.copy();
+                        if (WallpaperRepository.isLockTarget(activeStudioTarget)) {
+                            draftConfig = lockDraftConfig;
+                        }
+                        Toast.makeText(this, "Copied Home setup to Lock Screen draft", Toast.LENGTH_SHORT).show();
+                    } else {
+                        homeDraftConfig = lockDraftConfig.copy();
+                        if (!WallpaperRepository.isLockTarget(activeStudioTarget)) {
+                            draftConfig = homeDraftConfig;
+                        }
+                        Toast.makeText(this, "Copied Lock setup to Home Screen draft", Toast.LENGTH_SHORT).show();
+                    }
+                    currentVideoPathLoaded = null;
+                    bindStudioFromConfig();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void saveBothStudioDrafts() {
+        if (homeDraftConfig != null) {
+            wallpaperRepo.saveConfig(WallpaperRepository.TARGET_HOME, homeDraftConfig);
+        }
+        if (lockDraftConfig != null) {
+            wallpaperRepo.saveConfig(WallpaperRepository.TARGET_LOCK, lockDraftConfig);
+        }
+        updateUnsavedBarVisibility();
+        refreshHeaderAndSummary();
+    }
+
     private boolean hasUnsavedStudioChanges() {
-        if (draftConfig == null)
-            return false;
-        return !draftConfig.toJsonObject().toString()
-                .equals(wallpaperRepo.getConfig().toJsonObject().toString());
+        boolean homeChanged = homeDraftConfig != null
+                && !homeDraftConfig.toJsonObject().toString()
+                        .equals(wallpaperRepo.getConfig(WallpaperRepository.TARGET_HOME).toJsonObject().toString());
+        boolean lockChanged = lockDraftConfig != null
+                && !lockDraftConfig.toJsonObject().toString()
+                        .equals(wallpaperRepo.getConfig(WallpaperRepository.TARGET_LOCK).toJsonObject().toString());
+        return homeChanged || lockChanged;
     }
 
     private void updateUnsavedBarVisibility() {
@@ -1272,8 +1377,9 @@ public class MainActivity extends AppCompatActivity {
 
     private void openEnlargedPreview() {
         Intent intent = new Intent(this, EnlargedPreviewActivity.class);
+        intent.putExtra(EnlargedPreviewActivity.EXTRA_TARGET_SCREEN, activeStudioTarget);
         intent.putExtra(EnlargedPreviewActivity.EXTRA_CONFIG_JSON, draftConfig.toJsonObject().toString());
-        CounterModel active = counterRepo.getActiveWallpaperCounter();
+        CounterModel active = counterRepo.getActiveWallpaperCounterForScreen(activeStudioTarget);
         if (active != null) {
             intent.putExtra(EnlargedPreviewActivity.EXTRA_COUNTER_JSON, active.toJsonObject().toString());
         }
@@ -1348,10 +1454,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void persistSettingsFlag(ConfigMutator mutator) {
-        WallpaperConfig saved = wallpaperRepo.getConfigSnapshot();
-        mutator.apply(saved);
-        mutator.apply(draftConfig);
-        wallpaperRepo.saveConfig(saved);
+        WallpaperConfig savedHome = wallpaperRepo.getConfigSnapshot(WallpaperRepository.TARGET_HOME);
+        WallpaperConfig savedLock = wallpaperRepo.getConfigSnapshot(WallpaperRepository.TARGET_LOCK);
+        mutator.apply(savedHome);
+        mutator.apply(savedLock);
+        if (homeDraftConfig != null) mutator.apply(homeDraftConfig);
+        if (lockDraftConfig != null) mutator.apply(lockDraftConfig);
+        wallpaperRepo.saveConfig(WallpaperRepository.TARGET_HOME, savedHome);
+        wallpaperRepo.saveConfig(WallpaperRepository.TARGET_LOCK, savedLock);
         refreshHeaderAndSummary();
     }
 
@@ -1431,18 +1541,24 @@ public class MainActivity extends AppCompatActivity {
                 + unusedDirMediaBytes(new File(getFilesDir(), "user_media"));
     }
 
+    private boolean isMediaReferenced(String path) {
+        if (path == null) return false;
+        WallpaperConfig savedHome = wallpaperRepo.getConfig(WallpaperRepository.TARGET_HOME);
+        WallpaperConfig savedLock = wallpaperRepo.getConfig(WallpaperRepository.TARGET_LOCK);
+        return path.equals(savedHome.imageUri) || path.equals(savedHome.videoUri)
+                || path.equals(savedLock.imageUri) || path.equals(savedLock.videoUri)
+                || (homeDraftConfig != null && (path.equals(homeDraftConfig.imageUri) || path.equals(homeDraftConfig.videoUri)))
+                || (lockDraftConfig != null && (path.equals(lockDraftConfig.imageUri) || path.equals(lockDraftConfig.videoUri)));
+    }
+
     private long unusedDirMediaBytes(File dir) {
-        WallpaperConfig saved = wallpaperRepo.getConfig();
         if (!dir.exists())
             return 0L;
         long total = 0L;
         File[] files = dir.listFiles();
         if (files != null) {
             for (File f : files) {
-                String p = f.getAbsolutePath();
-                boolean inUse = p.equals(saved.imageUri) || p.equals(saved.videoUri)
-                        || (draftConfig != null && (p.equals(draftConfig.imageUri) || p.equals(draftConfig.videoUri)));
-                if (!inUse) {
+                if (!isMediaReferenced(f.getAbsolutePath())) {
                     total += f.length();
                 }
             }
@@ -1463,14 +1579,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void cleanUnusedMediaDir(File dir) {
-        WallpaperConfig saved = wallpaperRepo.getConfig();
         File[] files = dir.exists() ? dir.listFiles() : null;
         if (files != null) {
             for (File f : files) {
-                String p = f.getAbsolutePath();
-                boolean inUse = p.equals(saved.imageUri) || p.equals(saved.videoUri)
-                        || (draftConfig != null && (p.equals(draftConfig.imageUri) || p.equals(draftConfig.videoUri)));
-                if (!inUse) {
+                if (!isMediaReferenced(f.getAbsolutePath())) {
                     f.delete();
                 }
             }
@@ -1526,15 +1638,30 @@ public class MainActivity extends AppCompatActivity {
 
     private void applyLiveWallpaper() {
         if (hasUnsavedStudioChanges()) {
-            wallpaperRepo.saveConfig(draftConfig);
-            updateUnsavedBarVisibility();
-            refreshHeaderAndSummary();
+            saveBothStudioDrafts();
         }
 
+        String[] items = new String[] {
+                "Apply Home Screen Wallpaper",
+                "Apply Lock Screen Wallpaper"
+        };
+        new MaterialAlertDialogBuilder(this, R.style.ThemeOverlay_DayDrift_AlertDialog)
+                .setTitle("Apply Live Wallpaper")
+                .setItems(items, (dialog, which) -> {
+                    Class<?> serviceCls = which == 1
+                            ? DayDriftLockWallpaperService.class
+                            : DayDriftWallpaperService.class;
+                    launchWallpaperPicker(serviceCls);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void launchWallpaperPicker(Class<?> serviceClass) {
         try {
             Intent intent = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
             intent.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                    new ComponentName(this, DayDriftWallpaperService.class));
+                    new ComponentName(this, serviceClass));
             startActivity(intent);
         } catch (ActivityNotFoundException | SecurityException e) {
             try {
@@ -1545,36 +1672,47 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private String formatShortMode(WallpaperConfig cfg, float targetHz) {
+        if (WallpaperConfig.TYPE_MOTION.equals(cfg.backgroundType)) {
+            return Math.round(targetHz) + " Hz " + sceneDisplayName(cfg.motionScene);
+        } else if (WallpaperConfig.TYPE_VIDEO.equals(cfg.backgroundType)) {
+            return "Video Loop";
+        } else if (WallpaperConfig.TYPE_IMAGE.equals(cfg.backgroundType)) {
+            return "Photo";
+        } else if (WallpaperConfig.TYPE_GRADIENT.equals(cfg.backgroundType)) {
+            return "Gradient";
+        }
+        return "Solid";
+    }
+
     private void refreshHeaderAndSummary() {
-        WallpaperConfig cfg = wallpaperRepo.getConfig();
+        WallpaperConfig homeCfg = wallpaperRepo.getConfig(WallpaperRepository.TARGET_HOME);
+        WallpaperConfig lockCfg = wallpaperRepo.getConfig(WallpaperRepository.TARGET_LOCK);
         float maxHz = RefreshRateHelper.getMaxSupportedRefreshRate(this);
-        float targetHz = RefreshRateHelper.resolveTargetFps(this, cfg, 0f);
+        float targetHz = RefreshRateHelper.resolveTargetFps(this, homeCfg, 0f);
         tvHeaderHzBadge.setText(Math.round(targetHz) + " Hz");
         tvHeaderSubtitle.setText(String.format(Locale.US, "Max Display %.0f Hz", maxHz));
 
         boolean activeSystem = isDayDriftWallpaperActive();
+        String homeMode = formatShortMode(homeCfg, targetHz);
+        String lockMode = formatShortMode(lockCfg, targetHz);
         String modeLabel;
-        if (WallpaperConfig.TYPE_MOTION.equals(cfg.backgroundType)) {
-            modeLabel = Math.round(targetHz) + " Hz Motion Shader (" + sceneDisplayName(cfg.motionScene) + ")";
-        } else if (WallpaperConfig.TYPE_VIDEO.equals(cfg.backgroundType)) {
-            modeLabel = Math.round(targetHz) + " fps Loop Video";
-        } else if (WallpaperConfig.TYPE_IMAGE.equals(cfg.backgroundType)) {
-            modeLabel = "High-Res Photo" + (cfg.blurRadius > 0 ? " + Blur" : "");
-        } else if (WallpaperConfig.TYPE_GRADIENT.equals(cfg.backgroundType)) {
-            modeLabel = "Gradient Canvas";
+        if (homeCfg.toJsonObject().toString().equals(lockCfg.toJsonObject().toString())) {
+            modeLabel = homeMode + " (Home & Lock)";
         } else {
-            modeLabel = "Solid Color Canvas";
+            modeLabel = "Home: " + homeMode + "  •  Lock: " + lockMode;
         }
 
         tvSummaryMode.setText(modeLabel);
-        CounterModel activeCounter = counterRepo.getActiveWallpaperCounter();
+        CounterModel homeCounter = counterRepo.getActiveWallpaperCounterForScreen(WallpaperRepository.TARGET_HOME);
+        CounterModel lockCounter = counterRepo.getActiveWallpaperCounterForScreen(WallpaperRepository.TARGET_LOCK);
         String counterDesc;
-        if (!cfg.showCountersOnWallpaper) {
+        if (!homeCfg.showCountersOnWallpaper && !lockCfg.showCountersOnWallpaper) {
             counterDesc = "Counters hidden in Studio";
-        } else if (activeCounter != null) {
-            counterDesc = "Active counter: " + activeCounter.title;
         } else {
-            counterDesc = "No counter selected (tap Set Active below)";
+            String hStr = (homeCfg.showCountersOnWallpaper && homeCounter != null) ? homeCounter.title : "Off";
+            String lStr = (lockCfg.showCountersOnWallpaper && lockCounter != null) ? lockCounter.title : "Off";
+            counterDesc = "Counters • Home: " + hStr + " • Lock: " + lStr;
         }
         String statusText = activeSystem ? getActiveWallpaperDescription() : "Tap Apply to set wallpaper";
         tvSummarySub.setText(statusText + " • " + counterDesc);
@@ -1599,7 +1737,7 @@ public class MainActivity extends AppCompatActivity {
         refreshCountersList();
         refreshHeaderAndSummary();
         if (currentTabId == R.id.nav_studio) {
-            studioPreviewView.setConfig(draftConfig, counterRepo.getActiveWallpaperCounter());
+            studioPreviewView.setConfig(draftConfig, counterRepo.getActiveWallpaperCounterForScreen(activeStudioTarget));
         }
     }
 
@@ -1666,6 +1804,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        isActivityResumed = true;
         refreshHeaderAndSummary();
         if (currentTabId == R.id.nav_studio) {
             syncStudioPreviewSurface();
@@ -1677,7 +1816,19 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) {
+            studioMotionView.setRunning(false);
+            pausePreviewVideo();
+        } else if (isActivityResumed && currentTabId == R.id.nav_studio) {
+            syncStudioPreviewSurface();
+        }
+    }
+
+    @Override
     protected void onPause() {
+        isActivityResumed = false;
         mainHandler.removeCallbacks(liveCounterTickRunnable);
         studioMotionView.setRunning(false);
         releasePreviewVideoPlayer();

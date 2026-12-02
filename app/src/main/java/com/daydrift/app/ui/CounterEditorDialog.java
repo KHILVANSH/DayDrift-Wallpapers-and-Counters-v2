@@ -76,12 +76,16 @@ public class CounterEditorDialog {
     };
 
     private static final String[] LAYOUT_SUBS = {
-            "Clean 04:18:29:53 layout with unit labels", "Bold day readout with minimal subtitle", "Radial arc progress around counter",
-            "Translucent dark container around clock", "Compact horizontal pill overlay", "Four distinct rounded time cards",
+            "Clean 04:18:29:53 layout with unit labels", "Bold day readout with minimal subtitle",
+            "Radial arc progress around counter",
+            "Translucent dark container around clock", "Compact horizontal pill overlay",
+            "Four distinct rounded time cards",
             "Luminous outline and soft glow", "Split mechanical flap tiles", "Editorial hairline typography",
             "2x2 symmetric bento tile grid", "Tactical corner bracket telemetry", "Floating glassy capsules",
-            "Inspired crimson accent numeral lockscreen", "Angular faceted plaque border", "240-degree orbital gauge with dot",
-            "Asymmetric dual-tone counter pill", "Compact top capsule with live dot", "Airport split-flap departure cards",
+            "Inspired crimson accent numeral lockscreen", "Angular faceted plaque border",
+            "240-degree orbital gauge with dot",
+            "Asymmetric dual-tone counter pill", "Compact top capsule with live dot",
+            "Airport split-flap departure cards",
             "Dual tachometer needle dials"
     };
 
@@ -479,8 +483,10 @@ public class CounterEditorDialog {
                     previewView.setConfig(bgConfig, workingModel);
                 }));
 
-        MaterialCheckBox cbActive = view.findViewById(R.id.cbSetActiveWallpaper);
-        cbActive.setChecked(existingCounter == null || existingCounter.isVisibleOnWallpaper);
+        MaterialCheckBox cbHome = view.findViewById(R.id.cbShowOnHome);
+        MaterialCheckBox cbLock = view.findViewById(R.id.cbShowOnLock);
+        cbHome.setChecked(existingCounter == null || existingCounter.isVisibleOnWallpaper);
+        cbLock.setChecked(existingCounter == null || existingCounter.isVisibleOnLockWallpaper);
 
         view.findViewById(R.id.btnCloseDialog).setOnClickListener(v -> dialog.dismiss());
         view.findViewById(R.id.btnCancel).setOnClickListener(v -> dialog.dismiss());
@@ -490,7 +496,8 @@ public class CounterEditorDialog {
                 titleStr = "Untitled Event";
             }
             workingModel.title = titleStr;
-            workingModel.isVisibleOnWallpaper = cbActive.isChecked();
+            workingModel.isVisibleOnWallpaper = cbHome.isChecked();
+            workingModel.isVisibleOnLockWallpaper = cbLock.isChecked();
             if (listener != null) {
                 listener.onSave(workingModel);
             }
@@ -526,12 +533,15 @@ public class CounterEditorDialog {
     }
 
     /**
-     * Renders color selector buttons cleanly on dark surface with an embedded circular swatch
-     * so light colors (like #FFFFFF) remain readable without glaring white button fills.
+     * Renders color selector buttons cleanly on dark surface with an embedded
+     * circular swatch
+     * so light colors (like #FFFFFF) remain readable without glaring white button
+     * fills.
      */
     private static void applySwatchButton(AppCompatActivity activity, MaterialButton btn, int color, String prefix) {
         float d = activity.getResources().getDisplayMetrics().density;
-        btn.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.bg_surface_elevated)));
+        btn.setBackgroundTintList(
+                ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.bg_surface_elevated)));
         btn.setTextColor(ContextCompat.getColor(activity, R.color.text_primary));
         btn.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.border_card)));
         btn.setStrokeWidth(Math.max(1, (int) d));
@@ -569,9 +579,20 @@ public class CounterEditorDialog {
             this.swatchTypes = swatchTypes;
         }
 
-        @Override public int getCount() { return titles.length; }
-        @Override public String getItem(int position) { return titles[position]; }
-        @Override public long getItemId(int position) { return position; }
+        @Override
+        public int getCount() {
+            return titles.length;
+        }
+
+        @Override
+        public String getItem(int position) {
+            return titles[position];
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
@@ -608,7 +629,8 @@ public class CounterEditorDialog {
                 vMiniPhone.setVisibility(View.VISIBLE);
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) vDot.getLayoutParams();
                 float y = posY[position];
-                lp.gravity = Gravity.CENTER_HORIZONTAL | (y < 0.35f ? Gravity.TOP : (y > 0.6f ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL));
+                lp.gravity = Gravity.CENTER_HORIZONTAL
+                        | (y < 0.35f ? Gravity.TOP : (y > 0.6f ? Gravity.BOTTOM : Gravity.CENTER_VERTICAL));
                 int margin = (int) (4 * context.getResources().getDisplayMetrics().density);
                 lp.topMargin = margin;
                 lp.bottomMargin = margin;
@@ -619,7 +641,8 @@ public class CounterEditorDialog {
                 GradientDrawable gd;
                 if (swatchTypes[position] == 1) {
                     gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                            new int[] { ContextCompat.getColor(context, R.color.primary), Color.parseColor("#38BDF8") });
+                            new int[] { ContextCompat.getColor(context, R.color.primary),
+                                    Color.parseColor("#38BDF8") });
                 } else {
                     gd = new GradientDrawable();
                     gd.setColor(ContextCompat.getColor(context, R.color.primary));

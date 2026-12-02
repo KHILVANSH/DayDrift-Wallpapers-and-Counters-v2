@@ -25,8 +25,11 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
 
     public interface OnCounterActionListener {
         void onEdit(CounterModel counter);
+
         void onDelete(CounterModel counter);
-        void onToggleWallpaper(CounterModel counter);
+
+        void onToggleHomeWallpaper(CounterModel counter);
+        void onToggleLockWallpaper(CounterModel counter);
     }
 
     private final List<CounterModel> counters = new ArrayList<>();
@@ -46,11 +49,13 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
     }
 
     /**
-     * Smoothly updates all visible timer readouts without re-creating or re-binding card controls,
+     * Smoothly updates all visible timer readouts without re-creating or re-binding
+     * card controls,
      * avoiding button ripple flicker during 1Hz ticks.
      */
     public void updateLiveDisplays(RecyclerView recyclerView) {
-        if (recyclerView == null) return;
+        if (recyclerView == null)
+            return;
         long now = System.currentTimeMillis();
         int childCount = recyclerView.getChildCount();
         for (int i = 0; i < childCount; i++) {
@@ -90,7 +95,8 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
         private final TextView itemTargetDate;
         private final TextView itemRemaining;
         private final TextView itemSubClock;
-        private final MaterialButton btnWallpaperStatus;
+        private final MaterialButton btnHomeStatus;
+        private final MaterialButton btnLockStatus;
         private final ImageButton btnEdit;
         private final ImageButton btnDelete;
 
@@ -103,7 +109,8 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
             itemTargetDate = itemView.findViewById(R.id.itemTargetDate);
             itemRemaining = itemView.findViewById(R.id.itemRemaining);
             itemSubClock = itemView.findViewById(R.id.itemSubClock);
-            btnWallpaperStatus = itemView.findViewById(R.id.btnWallpaperStatus);
+            btnHomeStatus = itemView.findViewById(R.id.btnHomeStatus);
+            btnLockStatus = itemView.findViewById(R.id.btnLockStatus);
             btnEdit = itemView.findViewById(R.id.btnEdit);
             btnDelete = itemView.findViewById(R.id.btnDelete);
         }
@@ -111,41 +118,52 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
         void bind(CounterModel model) {
             Context ctx = itemView.getContext();
 
-            cardRoot.setBackgroundResource(model.isVisibleOnWallpaper ? R.drawable.bg_card_selected : R.drawable.bg_card);
+            boolean isTargetedAnywhere = model.isVisibleOnWallpaper || model.isVisibleOnLockWallpaper;
+            cardRoot.setBackgroundResource(isTargetedAnywhere ? R.drawable.bg_card_selected : R.drawable.bg_card);
             itemEmoji.setText((model.emoji != null && !model.emoji.trim().isEmpty()) ? model.emoji : "🎯");
             itemTitle.setText((model.title != null && !model.title.trim().isEmpty()) ? model.title : "Untitled Event");
             itemTargetDate.setText(dateFormat.format(new Date(model.targetTimestamp)));
 
             bindLiveClock(model, System.currentTimeMillis());
 
-            if (model.isVisibleOnWallpaper) {
-                btnWallpaperStatus.setText("Active");
-                btnWallpaperStatus.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.primary)));
-                btnWallpaperStatus.setTextColor(ContextCompat.getColor(ctx, R.color.bg_dark));
-                btnWallpaperStatus.setIcon(ContextCompat.getDrawable(ctx, R.drawable.ic_check));
-                btnWallpaperStatus.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.bg_dark)));
-                btnWallpaperStatus.setStrokeWidth(0);
-            } else {
-                btnWallpaperStatus.setText("Set Active");
-                btnWallpaperStatus.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.bg_surface_elevated)));
-                btnWallpaperStatus.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary));
-                btnWallpaperStatus.setIcon(null);
-                btnWallpaperStatus.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.border_subtle)));
-                btnWallpaperStatus.setStrokeWidth((int) (ctx.getResources().getDisplayMetrics().density));
-            }
+            styleScreenToggle(ctx, btnHomeStatus, "Home", model.isVisibleOnWallpaper);
+            styleScreenToggle(ctx, btnLockStatus, "Lock", model.isVisibleOnLockWallpaper);
 
             itemView.setOnClickListener(v -> {
-                if (listener != null) listener.onEdit(model);
+                if (listener != null)
+                    listener.onEdit(model);
             });
             btnEdit.setOnClickListener(v -> {
-                if (listener != null) listener.onEdit(model);
+                if (listener != null)
+                    listener.onEdit(model);
             });
             btnDelete.setOnClickListener(v -> {
-                if (listener != null) listener.onDelete(model);
+                if (listener != null)
+                    listener.onDelete(model);
             });
-            btnWallpaperStatus.setOnClickListener(v -> {
-                if (listener != null) listener.onToggleWallpaper(model);
+            btnHomeStatus.setOnClickListener(v -> {
+                if (listener != null) listener.onToggleHomeWallpaper(model);
             });
+            btnLockStatus.setOnClickListener(v -> {
+                if (listener != null) listener.onToggleLockWallpaper(model);
+            });
+        }
+
+        private void styleScreenToggle(Context ctx, MaterialButton btn, String label, boolean active) {
+            btn.setText(label);
+            if (active) {
+                btn.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.primary)));
+                btn.setTextColor(ContextCompat.getColor(ctx, R.color.bg_dark));
+                btn.setIcon(ContextCompat.getDrawable(ctx, R.drawable.ic_check));
+                btn.setIconTint(ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.bg_dark)));
+                btn.setStrokeWidth(0);
+            } else {
+                btn.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.bg_surface_elevated)));
+                btn.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary));
+                btn.setIcon(null);
+                btn.setStrokeColor(ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.border_subtle)));
+                btn.setStrokeWidth((int) (ctx.getResources().getDisplayMetrics().density));
+            }
         }
 
         void bindLiveClock(CounterModel model, long now) {

@@ -201,7 +201,8 @@ public class LiveWallpaperPreviewView extends View {
                 renderer.renderCounter(canvas, w, h, cardModel, currentTime);
             }
         } else {
-            // For Video previews, apply dim uniformly across full view width so no pillar seams appear
+            // For Video previews, apply dim uniformly across full view width so no pillar
+            // seams appear
             if (wallpaperConfig != null && WallpaperConfig.TYPE_VIDEO.equals(wallpaperConfig.backgroundType)
                     && wallpaperConfig.dimPercent > 0) {
                 int alpha = (int) (255 * (Math.min(wallpaperConfig.dimPercent, 85) / 100.0f));

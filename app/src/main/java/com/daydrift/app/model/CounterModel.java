@@ -39,6 +39,7 @@ public class CounterModel implements Serializable {
     public long targetTimestamp;
     public long createdTimestamp;
     public boolean isVisibleOnWallpaper;
+    public boolean isVisibleOnLockWallpaper;
     public boolean isCountUp;
 
     public int countColor;
@@ -67,6 +68,7 @@ public class CounterModel implements Serializable {
         this.targetTimestamp = System.currentTimeMillis() + (7L * 24 * 3600 * 1000);
         this.createdTimestamp = System.currentTimeMillis();
         this.isVisibleOnWallpaper = true;
+        this.isVisibleOnLockWallpaper = true;
         this.isCountUp = false;
 
         this.countColor = Color.WHITE;
@@ -104,6 +106,7 @@ public class CounterModel implements Serializable {
             this.targetTimestamp = other.targetTimestamp;
             this.createdTimestamp = other.createdTimestamp;
             this.isVisibleOnWallpaper = other.isVisibleOnWallpaper;
+            this.isVisibleOnLockWallpaper = other.isVisibleOnLockWallpaper;
             this.isCountUp = other.isCountUp;
             this.countColor = other.countColor;
             this.countGradient = other.countGradient != null ? other.countGradient.copy() : null;
@@ -131,6 +134,7 @@ public class CounterModel implements Serializable {
             json.put("targetTimestamp", targetTimestamp);
             json.put("createdTimestamp", createdTimestamp);
             json.put("isVisibleOnWallpaper", isVisibleOnWallpaper);
+            json.put("isVisibleOnLockWallpaper", isVisibleOnLockWallpaper);
             json.put("isCountUp", isCountUp);
             json.put("countColor", countColor);
             json.put("countGradient", countGradient != null ? countGradient.toJsonObject() : null);
@@ -159,6 +163,7 @@ public class CounterModel implements Serializable {
         model.targetTimestamp = json.optLong("targetTimestamp", System.currentTimeMillis());
         model.createdTimestamp = json.optLong("createdTimestamp", System.currentTimeMillis());
         model.isVisibleOnWallpaper = json.optBoolean("isVisibleOnWallpaper", true);
+        model.isVisibleOnLockWallpaper = json.optBoolean("isVisibleOnLockWallpaper", model.isVisibleOnWallpaper);
         model.isCountUp = json.optBoolean("isCountUp", false);
         model.countColor = json.optInt("countColor", Color.WHITE);
         model.countGradient = GradientConfig.fromJsonObject(json.optJSONObject("countGradient"));

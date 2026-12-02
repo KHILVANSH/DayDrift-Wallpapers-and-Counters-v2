@@ -3,6 +3,7 @@ package com.daydrift.app.ui;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Bundle;
@@ -41,9 +42,11 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
 
     public static final String EXTRA_CONFIG_JSON = "extra_config_json";
     public static final String EXTRA_COUNTER_JSON = "extra_counter_json";
+    public static final String EXTRA_TARGET_SCREEN = "extra_target_screen";
 
     private WallpaperRepository wallpaperRepo;
     private CounterRepository counterRepo;
+    private String targetScreen = WallpaperRepository.TARGET_HOME;
     private WallpaperConfig wallpaperConfig;
     private CounterModel counterWorkingCopy;
 
@@ -54,6 +57,7 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
 
     private MediaPlayer mediaPlayer;
     private Surface videoSurface;
+    private boolean isActivityResumed = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,7 +69,11 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
 
         wallpaperRepo = WallpaperRepository.getInstance(this);
         counterRepo = CounterRepository.getInstance(this);
-        RefreshRateHelper.applyWindowPreferredRefreshRate(this, wallpaperRepo.getConfigSnapshot());
+        String passedTarget = getIntent().getStringExtra(EXTRA_TARGET_SCREEN);
+        targetScreen = WallpaperRepository.isLockTarget(passedTarget)
+                ? WallpaperRepository.TARGET_LOCK
+                : WallpaperRepository.TARGET_HOME;
+        RefreshRateHelper.applyWindowPreferredRefreshRate(this, wallpaperRepo.getConfigSnapshot(targetScreen));
 
         String cfgJson = getIntent().getStringExtra(EXTRA_CONFIG_JSON);
         if (cfgJson != null) {
@@ -75,7 +83,7 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
             }
         }
         if (wallpaperConfig == null) {
-            wallpaperConfig = wallpaperRepo.getConfigSnapshot();
+            wallpaperConfig = wallpaperRepo.getConfigSnapshot(targetScreen);
         }
 
         String cntJson = getIntent().getStringExtra(EXTRA_COUNTER_JSON);
@@ -86,11 +94,12 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
             }
         }
         if (counterWorkingCopy == null) {
-            CounterModel active = counterRepo.getActiveWallpaperCounter();
+            CounterModel active = counterRepo.getActiveWallpaperCounterForScreen(targetScreen);
             counterWorkingCopy = active != null
                     ? CounterModel.fromJsonObject(active.toJsonObject())
                     : new CounterModel("Milestone", System.currentTimeMillis() + (14L * 24 * 3600 * 1000), "🎯");
         }
+        counterWorkingCopy.isVisibleOnWallpaper = true;
 
         bindViewsAndInsets();
         setupPreviewEngine();
@@ -208,6 +217,10 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
             mediaPlayer.setDataSource(wallpaperConfig.videoUri);
             mediaPlayer.setSurface(videoSurface);
             mediaPlayer.setLooping(true);
+            mediaPlayer.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
+                    .build());
             mediaPlayer.setVolume(0f, 0f);
             mediaPlayer.setOnPreparedListener(mp -> {
                 applyCenterCrop();
@@ -274,9 +287,19 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
 
     private void saveTransform() {
         if (counterWorkingCopy != null) {
-            CounterModel existing = counterRepo.getActiveWallpaperCounter();
-            if (existing != null && existing.id.equals(counterWorkingCopy.id)) {
-                counterRepo.saveCounter(counterWorkingCopy);
+            CounterModel existing = null;
+            for (CounterModel c : counterRepo.getAllCounters()) {
+                if (c.id.equals(counterWorkingCopy.id)) {
+                    existing = CounterModel.fromJsonObject(c.toJsonObject());
+                    break;
+                }
+            }
+            if (existing != null) {
+                existing.xOffset = counterWorkingCopy.xOffset;
+                existing.yOffset = counterWorkingCopy.yOffset;
+                existing.scale = counterWorkingCopy.scale;
+                existing.rotation = counterWorkingCopy.rotation;
+                counterRepo.saveCounter(existing);
             }
         }
     }
@@ -299,6 +322,21 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        isActivityResumed = true;
+        resumePreviewMedia();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) {
+            pauseOrReleasePreviewMedia();
+        } else if (isActivityResumed) {
+            resumePreviewMedia();
+        }
+    }
+
+    private void resumePreviewMedia() {
         if (WallpaperConfig.TYPE_MOTION.equals(wallpaperConfig.backgroundType)) {
             enlargedMotionView.setRunning(true);
         } else if (WallpaperConfig.TYPE_VIDEO.equals(wallpaperConfig.backgroundType) && videoSurface != null) {
@@ -306,10 +344,15 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
         }
     }
 
-    @Override
-    protected void onPause() {
+    private void pauseOrReleasePreviewMedia() {
         enlargedMotionView.setRunning(false);
         releaseVideo();
+    }
+
+    @Override
+    protected void onPause() {
+        isActivityResumed = false;
+        pauseOrReleasePreviewMedia();
         super.onPause();
     }
 

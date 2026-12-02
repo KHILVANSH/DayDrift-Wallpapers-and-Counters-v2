@@ -70,16 +70,29 @@ public class CounterRepository {
     }
 
     public synchronized CounterModel getActiveWallpaperCounter() {
+        return getActiveWallpaperCounterForScreen(WallpaperRepository.TARGET_HOME);
+    }
+
+    public synchronized CounterModel getActiveWallpaperCounterForScreen(String targetScreen) {
+        boolean isLock = WallpaperRepository.isLockTarget(targetScreen);
         for (CounterModel model : cachedCounters) {
-            if (model.isVisibleOnWallpaper) {
-                return CounterModel.fromJsonObject(model.toJsonObject());
+            boolean matches = isLock ? model.isVisibleOnLockWallpaper : model.isVisibleOnWallpaper;
+            if (matches) {
+                CounterModel copy = CounterModel.fromJsonObject(model.toJsonObject());
+                // Renderer and preview views check isVisibleOnWallpaper before drawing.
+                copy.isVisibleOnWallpaper = true;
+                return copy;
             }
         }
         return null;
     }
 
     public synchronized CounterModel getPrimaryOrFirstCounter() {
-        CounterModel active = getActiveWallpaperCounter();
+        return getPrimaryOrFirstCounterForScreen(WallpaperRepository.TARGET_HOME);
+    }
+
+    public synchronized CounterModel getPrimaryOrFirstCounterForScreen(String targetScreen) {
+        CounterModel active = getActiveWallpaperCounterForScreen(targetScreen);
         if (active != null) {
             return active;
         }
@@ -90,18 +103,18 @@ public class CounterRepository {
     }
 
     public synchronized void setActiveWallpaperCounter(String id) {
-        for (CounterModel model : cachedCounters) {
-            model.isVisibleOnWallpaper = model.id.equals(id);
-        }
-        saveToPrefs();
+        setOnlyWallpaperCounterForScreen(id, WallpaperRepository.TARGET_HOME);
     }
 
     public synchronized void saveCounter(CounterModel counter) {
         CounterModel savedCopy = CounterModel.fromJsonObject(counter.toJsonObject());
-        if (savedCopy.isVisibleOnWallpaper) {
-            for (CounterModel m : cachedCounters) {
-                if (!m.id.equals(savedCopy.id)) {
+        for (CounterModel m : cachedCounters) {
+            if (!m.id.equals(savedCopy.id)) {
+                if (savedCopy.isVisibleOnWallpaper) {
                     m.isVisibleOnWallpaper = false;
+                }
+                if (savedCopy.isVisibleOnLockWallpaper) {
+                    m.isVisibleOnLockWallpaper = false;
                 }
             }
         }
@@ -130,18 +143,41 @@ public class CounterRepository {
     }
 
     public synchronized void setOnlyWallpaperCounter(String id) {
+        setOnlyWallpaperCounterForScreen(id, WallpaperRepository.TARGET_HOME);
+    }
+
+    public synchronized void setOnlyWallpaperCounterForScreen(String id, String targetScreen) {
+        boolean isLock = WallpaperRepository.isLockTarget(targetScreen);
         for (CounterModel model : cachedCounters) {
-            model.isVisibleOnWallpaper = model.id.equals(id);
+            boolean selected = model.id.equals(id);
+            if (isLock) {
+                model.isVisibleOnLockWallpaper = selected;
+            } else {
+                model.isVisibleOnWallpaper = selected;
+            }
         }
         saveToPrefs();
     }
 
     public synchronized void toggleWallpaperCounter(String id) {
+        toggleWallpaperCounterForScreen(id, WallpaperRepository.TARGET_HOME);
+    }
+
+    public synchronized void toggleWallpaperCounterForScreen(String id, String targetScreen) {
+        boolean isLock = WallpaperRepository.isLockTarget(targetScreen);
         for (CounterModel model : cachedCounters) {
-            if (model.id.equals(id)) {
-                model.isVisibleOnWallpaper = !model.isVisibleOnWallpaper;
+            if (isLock) {
+                if (model.id.equals(id)) {
+                    model.isVisibleOnLockWallpaper = !model.isVisibleOnLockWallpaper;
+                } else {
+                    model.isVisibleOnLockWallpaper = false;
+                }
             } else {
-                model.isVisibleOnWallpaper = false;
+                if (model.id.equals(id)) {
+                    model.isVisibleOnWallpaper = !model.isVisibleOnWallpaper;
+                } else {
+                    model.isVisibleOnWallpaper = false;
+                }
             }
         }
         saveToPrefs();

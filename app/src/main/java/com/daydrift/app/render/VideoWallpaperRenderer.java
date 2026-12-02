@@ -340,8 +340,8 @@ public class VideoWallpaperRenderer {
             }
             mediaPlayer.setLooping(true);
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
                     .build();
             mediaPlayer.setAudioAttributes(audioAttributes);
             mediaPlayer.setVolume(0f, 0f);

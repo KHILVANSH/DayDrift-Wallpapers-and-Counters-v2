@@ -1,19 +1,31 @@
 package com.daydrift.app.service;
 
+import android.app.KeyguardManager;
 import android.app.WallpaperColors;
+import android.app.WallpaperManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.hardware.camera2.CameraManager;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.Process;
 import android.service.wallpaper.WallpaperService;
 import android.view.Choreographer;
 import android.view.Surface;
 import android.view.SurfaceHolder;
+import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import com.daydrift.app.data.CounterRepository;
 import com.daydrift.app.data.WallpaperRepository;
 import com.daydrift.app.model.CounterModel;
@@ -43,6 +55,14 @@ import java.util.concurrent.Executors;
  */
 public class DayDriftWallpaperService extends WallpaperService {
 
+    /**
+     * Subclasses such as DayDriftLockWallpaperService override this to pin
+     * rendering strictly to Home or Lock regardless of keyguard state.
+     */
+    protected String getFixedTargetScreen() {
+        return null;
+    }
+
     @Override
     public Engine onCreateEngine() {
         return new DayDriftEngine();
@@ -58,6 +78,19 @@ public class DayDriftWallpaperService extends WallpaperService {
         private VideoWallpaperRenderer glRenderer;
         private CounterRepository counterRepo;
         private WallpaperRepository wallpaperRepo;
+        private KeyguardManager keyguardManager;
+        private PowerManager powerManager;
+        private CameraManager cameraManager;
+        private AudioManager audioManager;
+        private CameraManager.AvailabilityCallback cameraCallback;
+        private AudioManager.AudioPlaybackCallback audioPlaybackCallback;
+        private BroadcastReceiver screenStateReceiver;
+        private boolean isScreenReceiverRegistered = false;
+        private String lastRenderedTargetScreen = null;
+        private final java.util.Set<String> busyCameraIds = new java.util.HashSet<>();
+        private volatile boolean isCameraBusy = false;
+        private volatile boolean isExternalMediaFocused = false;
+        private boolean shouldRestartOnNextVisible = true;
 
         private volatile boolean visible = false;
         private volatile boolean surfaceValid = false;
@@ -114,9 +147,198 @@ public class DayDriftWallpaperService extends WallpaperService {
             glRenderer = new VideoWallpaperRenderer(DayDriftWallpaperService.this);
             counterRepo = CounterRepository.getInstance(DayDriftWallpaperService.this);
             wallpaperRepo = WallpaperRepository.getInstance(DayDriftWallpaperService.this);
+            keyguardManager = (KeyguardManager) DayDriftWallpaperService.this.getSystemService(Context.KEYGUARD_SERVICE);
+            powerManager = (PowerManager) DayDriftWallpaperService.this.getSystemService(Context.POWER_SERVICE);
+            cameraManager = (CameraManager) DayDriftWallpaperService.this.getSystemService(Context.CAMERA_SERVICE);
+            audioManager = (AudioManager) DayDriftWallpaperService.this.getSystemService(Context.AUDIO_SERVICE);
 
             counterRepo.addChangeListener(dataChangeListener);
             wallpaperRepo.addChangeListener(dataChangeListener);
+
+            screenStateReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (intent != null && Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                        renderHandler.post(() -> {
+                            shouldRestartOnNextVisible = true;
+                            pauseAndReleaseVideoForFocusLoss();
+                        });
+                    }
+                    onTargetScreenContextChanged();
+                }
+            };
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_USER_PRESENT);
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            try {
+                ContextCompat.registerReceiver(DayDriftWallpaperService.this, screenStateReceiver, filter,
+                        ContextCompat.RECEIVER_NOT_EXPORTED);
+                isScreenReceiverRegistered = true;
+            } catch (Exception ignored) {
+            }
+
+            if (cameraManager != null) {
+                cameraCallback = new CameraManager.AvailabilityCallback() {
+                    @Override
+                    public void onCameraUnavailable(@NonNull String cameraId) {
+                        renderHandler.post(() -> {
+                            busyCameraIds.add(cameraId);
+                            if (!isCameraBusy) {
+                                isCameraBusy = true;
+                                pauseAndReleaseVideoForFocusLoss();
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onCameraAvailable(@NonNull String cameraId) {
+                        renderHandler.post(() -> {
+                            busyCameraIds.remove(cameraId);
+                            boolean busyNow = !busyCameraIds.isEmpty();
+                            if (isCameraBusy != busyNow) {
+                                isCameraBusy = busyNow;
+                                if (!busyNow && visible && surfaceValid) {
+                                    updateEngineStateOnRenderThread();
+                                }
+                            }
+                        });
+                    }
+                };
+                try {
+                    cameraManager.registerAvailabilityCallback(cameraCallback, renderHandler);
+                } catch (Exception ignored) {
+                }
+            }
+
+            if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioPlaybackCallback = new AudioManager.AudioPlaybackCallback() {
+                    @Override
+                    public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {
+                        boolean blocking = hasBlockingExternalAudioPlayback(configs);
+                        if (isExternalMediaFocused != blocking) {
+                            isExternalMediaFocused = blocking;
+                            renderHandler.post(() -> {
+                                if (blocking) {
+                                    pauseAndReleaseVideoForFocusLoss();
+                                } else if (visible && surfaceValid) {
+                                    updateEngineStateOnRenderThread();
+                                }
+                            });
+                        }
+                    }
+                };
+                try {
+                    audioManager.registerAudioPlaybackCallback(audioPlaybackCallback, renderHandler);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        private boolean hasBlockingExternalAudioPlayback(java.util.List<AudioPlaybackConfiguration> configs) {
+            if (configs == null || configs.isEmpty()) {
+                return false;
+            }
+            for (AudioPlaybackConfiguration cfg : configs) {
+                if (cfg == null) continue;
+                AudioAttributes attrs = cfg.getAudioAttributes();
+                if (attrs == null) continue;
+                int contentType = attrs.getContentType();
+                int usage = attrs.getUsage();
+                if (contentType == AudioAttributes.CONTENT_TYPE_MOVIE
+                        || usage == AudioAttributes.USAGE_GAME
+                        || usage == AudioAttributes.USAGE_VOICE_COMMUNICATION) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean isDisplayInteractive() {
+            if (powerManager == null) return true;
+            try {
+                return powerManager.isInteractive();
+            } catch (Exception ignored) {
+                return true;
+            }
+        }
+
+        private boolean canActivelyPlayVideo() {
+            return visible && surfaceValid && !isCameraBusy && !isExternalMediaFocused && isDisplayInteractive();
+        }
+
+        private void captureCurrentVideoPosition() {
+            if (directMediaPlayer != null && isDirectPrepared) {
+                try {
+                    lastDirectPosition = directMediaPlayer.getCurrentPosition();
+                } catch (Exception ignored) {
+                }
+            }
+            if (glRenderer != null) {
+                int pos = glRenderer.getCurrentPosition();
+                if (pos > 0) {
+                    lastRendererPosition = pos;
+                }
+            }
+        }
+
+        private void pauseAndReleaseVideoForFocusLoss() {
+            unscheduleVsync();
+            captureCurrentVideoPosition();
+            releaseAllVideoPlayers();
+            currentPlayingVideoPath = null;
+        }
+
+        private String resolveTargetScreen() {
+            String fixed = getFixedTargetScreen();
+            if (fixed != null) {
+                return fixed;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                try {
+                    int flags = getWallpaperFlags();
+                    boolean hasSystem = (flags & WallpaperManager.FLAG_SYSTEM) != 0;
+                    boolean hasLock = (flags & WallpaperManager.FLAG_LOCK) != 0;
+                    if (hasLock && !hasSystem) {
+                        return WallpaperRepository.TARGET_LOCK;
+                    }
+                    if (hasSystem && !hasLock) {
+                        return WallpaperRepository.TARGET_HOME;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (keyguardManager != null) {
+                try {
+                    if (keyguardManager.isKeyguardLocked()) {
+                        return WallpaperRepository.TARGET_LOCK;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            return WallpaperRepository.TARGET_HOME;
+        }
+
+        private void onTargetScreenContextChanged() {
+            renderHandler.post(() -> {
+                String nextTarget = resolveTargetScreen();
+                if (!nextTarget.equals(lastRenderedTargetScreen)) {
+                    if (glRenderer != null) {
+                        glRenderer.invalidateOverlayCache();
+                    }
+                    needsStaticRedraw = true;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        new Handler(Looper.getMainLooper()).post(this::notifyColorsChanged);
+                    }
+                    updateEngineStateOnRenderThread();
+                }
+            });
+        }
+
+        @Override
+        public void onWallpaperFlagsChanged(int which) {
+            super.onWallpaperFlagsChanged(which);
+            onTargetScreenContextChanged();
         }
 
         @Override
@@ -125,6 +347,27 @@ public class DayDriftWallpaperService extends WallpaperService {
             surfaceValid = false;
             counterRepo.removeChangeListener(dataChangeListener);
             wallpaperRepo.removeChangeListener(dataChangeListener);
+            if (cameraManager != null && cameraCallback != null) {
+                try {
+                    cameraManager.unregisterAvailabilityCallback(cameraCallback);
+                } catch (Exception ignored) {
+                }
+                cameraCallback = null;
+            }
+            if (audioManager != null && audioPlaybackCallback != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
+                    audioManager.unregisterAudioPlaybackCallback(audioPlaybackCallback);
+                } catch (Exception ignored) {
+                }
+                audioPlaybackCallback = null;
+            }
+            if (isScreenReceiverRegistered && screenStateReceiver != null) {
+                try {
+                    DayDriftWallpaperService.this.unregisterReceiver(screenStateReceiver);
+                } catch (Exception ignored) {
+                }
+                isScreenReceiverRegistered = false;
+            }
 
             final Object lock = new Object();
             final boolean[] done = { false };
@@ -158,7 +401,7 @@ public class DayDriftWallpaperService extends WallpaperService {
             if (canvasRenderer != null) {
                 canvasRenderer.setParallaxOffset(currentParallaxX);
             }
-            WallpaperConfig cfg = wallpaperRepo != null ? wallpaperRepo.getConfigSnapshot() : null;
+            WallpaperConfig cfg = wallpaperRepo != null ? wallpaperRepo.getConfigSnapshot(resolveTargetScreen()) : null;
             if (cfg != null && cfg.enableParallax && visible && surfaceValid) {
                 needsStaticRedraw = true;
                 if (!isMotionMode(cfg) && !isVideoMode(cfg)) {
@@ -176,17 +419,7 @@ public class DayDriftWallpaperService extends WallpaperService {
                     updateEngineStateOnRenderThread();
                 } else {
                     unscheduleVsync();
-                    // Release MediaPlayer completely when wallpaper leaves screen so Camera/Mic are
-                    // 100% free
-                    if (directMediaPlayer != null && isDirectPrepared) {
-                        try {
-                            lastDirectPosition = directMediaPlayer.getCurrentPosition();
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    if (glRenderer != null) {
-                        lastRendererPosition = glRenderer.getCurrentPosition();
-                    }
+                    captureCurrentVideoPosition();
                     releaseAllVideoPlayers();
                     currentPlayingVideoPath = null;
                 }
@@ -272,7 +505,7 @@ public class DayDriftWallpaperService extends WallpaperService {
         @Override
         public WallpaperColors onComputeColors() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperRepo != null) {
-                WallpaperConfig cfg = wallpaperRepo.getConfigSnapshot();
+                WallpaperConfig cfg = wallpaperRepo.getConfigSnapshot(resolveTargetScreen());
                 int primary = Color.parseColor("#080A0F");
                 int secondary = Color.parseColor("#22D3A6");
                 int tertiary = Color.parseColor("#6366F1");
@@ -323,7 +556,15 @@ public class DayDriftWallpaperService extends WallpaperService {
             if (holder == null || holder.getSurface() == null || !holder.getSurface().isValid() || !surfaceValid)
                 return;
 
-            WallpaperConfig config = wallpaperRepo.getConfigSnapshot();
+            String targetScreen = resolveTargetScreen();
+            if (!targetScreen.equals(lastRenderedTargetScreen)) {
+                lastRenderedTargetScreen = targetScreen;
+                if (glRenderer != null) {
+                    glRenderer.invalidateOverlayCache();
+                }
+                needsStaticRedraw = true;
+            }
+            WallpaperConfig config = wallpaperRepo.getConfigSnapshot(targetScreen);
             Surface surface = holder.getSurface();
 
             if (isVideoMode(config)) {
@@ -331,13 +572,14 @@ public class DayDriftWallpaperService extends WallpaperService {
 
                 if (VideoSanitizer.needsSanitization(videoPath) && !isSanitizingVideo) {
                     isSanitizingVideo = true;
+                    final String sanitizeTarget = targetScreen;
                     bgExecutor.execute(() -> {
                         try {
                             String sanitized = VideoSanitizer.sanitizeVideo(getApplicationContext(), videoPath);
                             if (sanitized != null && !sanitized.equals(videoPath)) {
-                                WallpaperConfig updated = wallpaperRepo.getConfigSnapshot();
+                                WallpaperConfig updated = wallpaperRepo.getConfigSnapshot(sanitizeTarget);
                                 updated.videoUri = sanitized;
-                                wallpaperRepo.saveConfig(updated);
+                                wallpaperRepo.saveConfig(sanitizeTarget, updated);
                             }
                         } finally {
                             isSanitizingVideo = false;
@@ -345,12 +587,16 @@ public class DayDriftWallpaperService extends WallpaperService {
                     });
                 }
 
-                if (!videoPath.equals(currentPlayingVideoPath)
+                if (!canActivelyPlayVideo()) {
+                    pauseAndReleaseVideoForFocusLoss();
+                } else if (!videoPath.equals(currentPlayingVideoPath)
                         || (directMediaPlayer == null && !glRenderer.isInitialized())) {
                     releaseAllVideoPlayers();
                     boolean initialized = glRenderer.initEGL(surface, surfaceWidth, surfaceHeight);
-                    int resumePos = config.restartVideoOnScreenOn ? 0 : lastRendererPosition;
-                    int directResumePos = config.restartVideoOnScreenOn ? 0 : lastDirectPosition;
+                    boolean restartFromZero = config.restartVideoOnScreenOn && shouldRestartOnNextVisible;
+                    int resumePos = restartFromZero ? 0 : lastRendererPosition;
+                    int directResumePos = restartFromZero ? 0 : lastDirectPosition;
+                    shouldRestartOnNextVisible = false;
 
                     if (initialized) {
                         glRenderer.startVideo(videoPath, resumePos);
@@ -384,7 +630,7 @@ public class DayDriftWallpaperService extends WallpaperService {
                     }
                 }
 
-                if (visible && directMediaPlayer == null) {
+                if (visible && canActivelyPlayVideo() && directMediaPlayer == null) {
                     scheduleImmediateVsync();
                 }
             } else if (isMotionMode(config)) {
@@ -417,8 +663,13 @@ public class DayDriftWallpaperService extends WallpaperService {
             if (!visible || !surfaceValid)
                 return;
 
-            WallpaperConfig config = wallpaperRepo.getConfigSnapshot();
-            CounterModel counter = counterRepo.getActiveWallpaperCounter();
+            String targetScreen = resolveTargetScreen();
+            if (!targetScreen.equals(lastRenderedTargetScreen)) {
+                updateEngineStateOnRenderThread();
+                targetScreen = resolveTargetScreen();
+            }
+            WallpaperConfig config = wallpaperRepo.getConfigSnapshot(targetScreen);
+            CounterModel counter = counterRepo.getActiveWallpaperCounterForScreen(targetScreen);
             long nowMs = System.currentTimeMillis();
 
             float targetFps = RefreshRateHelper.resolveTargetFps(DayDriftWallpaperService.this, config,
@@ -434,6 +685,10 @@ public class DayDriftWallpaperService extends WallpaperService {
             lastDrawnFrameNanos = frameTimeNanos;
 
             if (isVideoMode(config)) {
+                if (!canActivelyPlayVideo()) {
+                    pauseAndReleaseVideoForFocusLoss();
+                    return;
+                }
                 if (directMediaPlayer == null) {
                     glRenderer.renderVideo(config, counter, nowMs);
                     if (visible)
@@ -477,8 +732,9 @@ public class DayDriftWallpaperService extends WallpaperService {
         private void renderSingleFrameNow(long frameTimeNanos) {
             if (!surfaceValid)
                 return;
-            WallpaperConfig config = wallpaperRepo.getConfigSnapshot();
-            CounterModel counter = counterRepo.getActiveWallpaperCounter();
+            String targetScreen = resolveTargetScreen();
+            WallpaperConfig config = wallpaperRepo.getConfigSnapshot(targetScreen);
+            CounterModel counter = counterRepo.getActiveWallpaperCounterForScreen(targetScreen);
             long nowMs = System.currentTimeMillis();
 
             if (isVideoMode(config)) {
@@ -539,8 +795,8 @@ public class DayDriftWallpaperService extends WallpaperService {
                 }
                 directMediaPlayer.setLooping(true);
                 AudioAttributes audioAttributes = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
                         .build();
                 directMediaPlayer.setAudioAttributes(audioAttributes);
                 directMediaPlayer.setVolume(0f, 0f);

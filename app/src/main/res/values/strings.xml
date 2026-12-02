@@ -5,6 +5,8 @@
     <string name="app_subtitle">120Hz Live Wallpapers &amp; Counters</string>
     <string name="wallpaper_service_label">DayDrift Live Wallpaper</string>
     <string name="wallpaper_description">High-refresh live motion backgrounds, videos, gradients, and custom live counters for your home and lock screen.</string>
+    <string name="wallpaper_lock_service_label">DayDrift Lock Wallpaper</string>
+    <string name="wallpaper_lock_description">Dedicated high-refresh live background and custom counter for your lock screen.</string>
 
     <!-- Navigation -->
     <string name="tab_counters">Counters</string>
