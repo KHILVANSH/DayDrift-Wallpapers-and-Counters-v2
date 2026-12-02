@@ -58,9 +58,9 @@
             <FrameLayout
                 android:id="@+id/editorPreviewCard"
                 android:layout_width="match_parent"
-                android:layout_height="176dp"
+                android:layout_height="196dp"
                 android:background="@drawable/bg_preview_frame"
-                android:padding="2dp"
+                android:foreground="@drawable/bg_preview_frame_stroke"
                 android:clipChildren="true"
                 android:clipToPadding="true"
                 android:layout_marginBottom="16dp">
@@ -74,17 +74,20 @@
                 <com.daydrift.app.view.LiveWallpaperPreviewView
                     android:id="@+id/editorPreviewView"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent" />
+                    android:layout_height="match_parent"
+                    android:layout_marginTop="16dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTestAnimation"
                     android:layout_width="wrap_content"
-                    android:layout_height="30dp"
+                    android:layout_height="28dp"
                     android:minHeight="0dp"
-                    android:layout_gravity="bottom|end"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:layout_gravity="top|end"
                     android:layout_margin="10dp"
                     android:paddingStart="10dp"
-                    android:paddingEnd="12dp"
+                    android:paddingEnd="10dp"
                     android:paddingTop="0dp"
                     android:paddingBottom="0dp"
                     android:text="Replay"
@@ -98,7 +101,7 @@
                     app:iconTint="@color/primary"
                     app:strokeColor="@color/glass_border"
                     app:strokeWidth="1dp"
-                    app:cornerRadius="15dp" />
+                    app:cornerRadius="14dp" />
             </FrameLayout>
 
             <!-- Counter Direction Mode -->
@@ -181,16 +184,24 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnTitleColor"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="34dp"
                     android:minHeight="0dp"
-                    android:text="Title Color"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="#FFFFFF"
                     android:textAllCaps="false"
                     android:textSize="11sp"
+                    android:textColor="@color/text_primary"
+                    android:backgroundTint="@color/bg_surface_elevated"
+                    app:strokeColor="@color/border_card"
+                    app:strokeWidth="1dp"
+                    app:iconSize="14dp"
+                    app:iconPadding="6dp"
                     android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
+                    android:paddingEnd="12dp"
                     android:paddingTop="0dp"
                     android:paddingBottom="0dp"
-                    app:cornerRadius="16dp"
+                    app:cornerRadius="17dp"
                     android:layout_marginEnd="10dp" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -331,13 +342,18 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBrowseLayouts"
-                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
                     android:layout_height="32dp"
                     android:minHeight="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
                     android:paddingTop="0dp"
                     android:paddingBottom="0dp"
                     android:paddingHorizontal="12dp"
+                    android:backgroundTint="@color/bg_surface_elevated"
+                    android:textColor="@color/primary"
+                    app:strokeColor="@color/border_card"
+                    app:strokeWidth="1dp"
                     android:text="Browse Cards"
                     android:textSize="11sp"
                     android:textAllCaps="false"

@@ -65,12 +65,14 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
 
         wallpaperRepo = WallpaperRepository.getInstance(this);
         counterRepo = CounterRepository.getInstance(this);
+        RefreshRateHelper.applyWindowPreferredRefreshRate(this, wallpaperRepo.getConfigSnapshot());
 
         String cfgJson = getIntent().getStringExtra(EXTRA_CONFIG_JSON);
         if (cfgJson != null) {
             try {
                 wallpaperConfig = WallpaperConfig.fromJsonObject(new JSONObject(cfgJson));
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         if (wallpaperConfig == null) {
             wallpaperConfig = wallpaperRepo.getConfigSnapshot();
@@ -80,7 +82,8 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
         if (cntJson != null) {
             try {
                 counterWorkingCopy = CounterModel.fromJsonObject(new JSONObject(cntJson));
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         if (counterWorkingCopy == null) {
             CounterModel active = counterRepo.getActiveWallpaperCounter();
@@ -187,15 +190,18 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
                 }
 
                 @Override
-                public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {}
+                public void onSurfaceTextureUpdated(@NonNull SurfaceTexture surface) {
+                }
             });
         }
     }
 
     private void startVideo() {
-        if (videoSurface == null || wallpaperConfig.videoUri == null) return;
+        if (videoSurface == null || wallpaperConfig.videoUri == null)
+            return;
         File f = new File(wallpaperConfig.videoUri);
-        if (!f.exists()) return;
+        if (!f.exists())
+            return;
         releaseVideo();
         try {
             mediaPlayer = new MediaPlayer();
@@ -211,22 +217,27 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
                 mp.start();
             });
             mediaPlayer.prepareAsync();
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
     }
 
     private void applyCenterCrop() {
-        if (mediaPlayer == null || enlargedVideoTextureView == null) return;
+        if (mediaPlayer == null || enlargedVideoTextureView == null)
+            return;
         int vw = enlargedVideoTextureView.getWidth();
         int vh = enlargedVideoTextureView.getHeight();
         int mw = mediaPlayer.getVideoWidth();
         int mh = mediaPlayer.getVideoHeight();
-        if (vw <= 0 || vh <= 0 || mw <= 0 || mh <= 0) return;
+        if (vw <= 0 || vh <= 0 || mw <= 0 || mh <= 0)
+            return;
 
         float vRatio = (float) vw / (float) vh;
         float mRatio = (float) mw / (float) mh;
         float sx = 1f, sy = 1f;
-        if (mRatio > vRatio) sx = mRatio / vRatio;
-        else sy = vRatio / mRatio;
+        if (mRatio > vRatio)
+            sx = mRatio / vRatio;
+        else
+            sy = vRatio / mRatio;
 
         Matrix m = new Matrix();
         m.setScale(sx, sy, vw / 2f, vh / 2f);
@@ -235,9 +246,18 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
 
     private void releaseVideo() {
         if (mediaPlayer != null) {
-            try { mediaPlayer.stop(); } catch (Exception ignored) {}
-            try { mediaPlayer.reset(); } catch (Exception ignored) {}
-            try { mediaPlayer.release(); } catch (Exception ignored) {}
+            try {
+                mediaPlayer.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                mediaPlayer.reset();
+            } catch (Exception ignored) {
+            }
+            try {
+                mediaPlayer.release();
+            } catch (Exception ignored) {
+            }
             mediaPlayer = null;
         }
     }

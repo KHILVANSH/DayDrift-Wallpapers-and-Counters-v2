@@ -31,7 +31,7 @@ public class FontPickerBottomSheet extends BottomSheetDialogFragment {
     private OnFontSelectedListener listener;
     private FontAdapter adapter;
     private String selectedFontKey;
-    private String currentTitle = "New Year Countdown 🌴";
+    private String currentTitle = "New Year Countdown";
     private String activeCategory = FontManager.CAT_ALL;
     private String currentQuery = "";
     private LinearLayout layoutCategoryChips;

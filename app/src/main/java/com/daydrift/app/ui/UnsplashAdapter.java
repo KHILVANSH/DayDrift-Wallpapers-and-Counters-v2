@@ -52,8 +52,8 @@ public class UnsplashAdapter extends RecyclerView.Adapter<UnsplashAdapter.ViewHo
     private final List<UnsplashService.PhotoItem> items = new ArrayList<>();
     private final OnPhotoClickListener listener;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private static final java.util.concurrent.ExecutorService decodeExecutor =
-            java.util.concurrent.Executors.newFixedThreadPool(3);
+    private static final java.util.concurrent.ExecutorService decodeExecutor = java.util.concurrent.Executors
+            .newFixedThreadPool(3);
 
     public UnsplashAdapter(OnPhotoClickListener listener) {
         this.listener = listener;
@@ -103,16 +103,19 @@ public class UnsplashAdapter extends RecyclerView.Adapter<UnsplashAdapter.ViewHo
         }
 
         holder.itemView.setOnClickListener(v -> {
-            if (listener != null) listener.onPhotoClick(item);
+            if (listener != null)
+                listener.onPhotoClick(item);
         });
     }
 
     private Bitmap fetchThumbnail(String url) {
         Request req = new Request.Builder().url(url).build();
         try (Response resp = sharedImageClient.newCall(req).execute()) {
-            if (!resp.isSuccessful()) return null;
+            if (!resp.isSuccessful())
+                return null;
             ResponseBody body = resp.body();
-            if (body == null) return null;
+            if (body == null)
+                return null;
             byte[] bytes = body.bytes();
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;

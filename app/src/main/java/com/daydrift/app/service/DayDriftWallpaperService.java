@@ -30,11 +30,16 @@ import java.util.concurrent.Executors;
 
 /**
  * 120fps Hardware-Accelerated Live Wallpaper Service.
- * - Uses a dedicated high-priority Render HandlerThread + Choreographer VSYNC loop
- * - Negotiates seamless 60/90/120/144Hz SurfaceFlinger frame rates via Surface.setFrameRate
- * - Renders Motion Shaders & Videos on OpenGL ES 2.0 and Static/Photo/Gradient via LockHardwareCanvas
- * - Releases hardware video decoders immediately when hidden so Camera video recording never conflicts
- * - Implements Material You WallpaperColors computation and synchronous SurfaceRedrawNeeded
+ * - Uses a dedicated high-priority Render HandlerThread + Choreographer VSYNC
+ * loop
+ * - Negotiates seamless 60/90/120/144Hz SurfaceFlinger frame rates via
+ * Surface.setFrameRate
+ * - Renders Motion Shaders & Videos on OpenGL ES 2.0 and Static/Photo/Gradient
+ * via LockHardwareCanvas
+ * - Releases hardware video decoders immediately when hidden so Camera video
+ * recording never conflicts
+ * - Implements Material You WallpaperColors computation and synchronous
+ * SurfaceRedrawNeeded
  */
 public class DayDriftWallpaperService extends WallpaperService {
 
@@ -93,7 +98,8 @@ public class DayDriftWallpaperService extends WallpaperService {
         private final Choreographer.FrameCallback vsyncCallback = new Choreographer.FrameCallback() {
             @Override
             public void doFrame(long frameTimeNanos) {
-                if (!visible || !surfaceValid) return;
+                if (!visible || !surfaceValid)
+                    return;
                 onRenderTick(frameTimeNanos);
             }
         };
@@ -134,7 +140,10 @@ public class DayDriftWallpaperService extends WallpaperService {
             synchronized (lock) {
                 long deadline = System.currentTimeMillis() + 500;
                 while (!done[0] && System.currentTimeMillis() < deadline) {
-                    try { lock.wait(100); } catch (InterruptedException ignored) {}
+                    try {
+                        lock.wait(100);
+                    } catch (InterruptedException ignored) {
+                    }
                 }
             }
             renderThread.quitSafely();
@@ -143,7 +152,8 @@ public class DayDriftWallpaperService extends WallpaperService {
         }
 
         @Override
-        public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep, float yOffsetStep, int xPixelOffset, int yPixelOffset) {
+        public void onOffsetsChanged(float xOffset, float yOffset, float xOffsetStep, float yOffsetStep,
+                int xPixelOffset, int yPixelOffset) {
             currentParallaxX = Math.max(0f, Math.min(1f, xOffset));
             if (canvasRenderer != null) {
                 canvasRenderer.setParallaxOffset(currentParallaxX);
@@ -166,9 +176,13 @@ public class DayDriftWallpaperService extends WallpaperService {
                     updateEngineStateOnRenderThread();
                 } else {
                     unscheduleVsync();
-                    // Release MediaPlayer completely when wallpaper leaves screen so Camera/Mic are 100% free
+                    // Release MediaPlayer completely when wallpaper leaves screen so Camera/Mic are
+                    // 100% free
                     if (directMediaPlayer != null && isDirectPrepared) {
-                        try { lastDirectPosition = directMediaPlayer.getCurrentPosition(); } catch (Exception ignored) {}
+                        try {
+                            lastDirectPosition = directMediaPlayer.getCurrentPosition();
+                        } catch (Exception ignored) {
+                        }
                     }
                     if (glRenderer != null) {
                         lastRendererPosition = glRenderer.getCurrentPosition();
@@ -220,7 +234,10 @@ public class DayDriftWallpaperService extends WallpaperService {
             synchronized (lock) {
                 long end = System.currentTimeMillis() + 300;
                 while (!drawn[0] && System.currentTimeMillis() < end) {
-                    try { lock.wait(50); } catch (InterruptedException ignored) {}
+                    try {
+                        lock.wait(50);
+                    } catch (InterruptedException ignored) {
+                    }
                 }
             }
         }
@@ -243,7 +260,10 @@ public class DayDriftWallpaperService extends WallpaperService {
             synchronized (lock) {
                 long end = System.currentTimeMillis() + 500;
                 while (!done[0] && System.currentTimeMillis() < end) {
-                    try { lock.wait(100); } catch (InterruptedException ignored) {}
+                    try {
+                        lock.wait(100);
+                    } catch (InterruptedException ignored) {
+                    }
                 }
             }
             super.onSurfaceDestroyed(holder);
@@ -290,7 +310,8 @@ public class DayDriftWallpaperService extends WallpaperService {
         }
 
         private void scheduleImmediateVsync() {
-            if (choreographer == null) choreographer = Choreographer.getInstance();
+            if (choreographer == null)
+                choreographer = Choreographer.getInstance();
             choreographer.removeFrameCallback(vsyncCallback);
             if (visible && surfaceValid) {
                 choreographer.postFrameCallback(vsyncCallback);
@@ -299,7 +320,8 @@ public class DayDriftWallpaperService extends WallpaperService {
 
         private void updateEngineStateOnRenderThread() {
             SurfaceHolder holder = getSurfaceHolder();
-            if (holder == null || holder.getSurface() == null || !holder.getSurface().isValid() || !surfaceValid) return;
+            if (holder == null || holder.getSurface() == null || !holder.getSurface().isValid() || !surfaceValid)
+                return;
 
             WallpaperConfig config = wallpaperRepo.getConfigSnapshot();
             Surface surface = holder.getSurface();
@@ -323,7 +345,8 @@ public class DayDriftWallpaperService extends WallpaperService {
                     });
                 }
 
-                if (!videoPath.equals(currentPlayingVideoPath) || (directMediaPlayer == null && !glRenderer.isInitialized())) {
+                if (!videoPath.equals(currentPlayingVideoPath)
+                        || (directMediaPlayer == null && !glRenderer.isInitialized())) {
                     releaseAllVideoPlayers();
                     boolean initialized = glRenderer.initEGL(surface, surfaceWidth, surfaceHeight);
                     int resumePos = config.restartVideoOnScreenOn ? 0 : lastRendererPosition;
@@ -333,20 +356,28 @@ public class DayDriftWallpaperService extends WallpaperService {
                         glRenderer.startVideo(videoPath, resumePos);
                         currentPlayingVideoPath = videoPath;
                         RefreshRateHelper.applySurfaceFrameRate(surface,
-                                RefreshRateHelper.resolveTargetFps(DayDriftWallpaperService.this, config, glRenderer.getDetectedVideoFps()),
+                                RefreshRateHelper.resolveTargetFps(DayDriftWallpaperService.this, config,
+                                        glRenderer.getDetectedVideoFps()),
                                 true);
                     } else {
                         startDirectVideoFallback(surface, videoPath, directResumePos);
                         currentPlayingVideoPath = videoPath;
                     }
                 } else {
+                    RefreshRateHelper.applySurfaceFrameRate(surface,
+                            RefreshRateHelper.resolveTargetFps(DayDriftWallpaperService.this, config,
+                                    glRenderer.getDetectedVideoFps()),
+                            true);
                     if (directMediaPlayer != null) {
                         isDirectPausedRequested = !visible;
                         if (isDirectPrepared) {
                             try {
-                                if (visible && !directMediaPlayer.isPlaying()) directMediaPlayer.start();
-                                else if (!visible && directMediaPlayer.isPlaying()) directMediaPlayer.pause();
-                            } catch (Exception ignored) {}
+                                if (visible && !directMediaPlayer.isPlaying())
+                                    directMediaPlayer.start();
+                                else if (!visible && directMediaPlayer.isPlaying())
+                                    directMediaPlayer.pause();
+                            } catch (Exception ignored) {
+                            }
                         }
                     } else {
                         glRenderer.setPaused(!visible);
@@ -383,7 +414,8 @@ public class DayDriftWallpaperService extends WallpaperService {
         }
 
         private void onRenderTick(long frameTimeNanos) {
-            if (!visible || !surfaceValid) return;
+            if (!visible || !surfaceValid)
+                return;
 
             WallpaperConfig config = wallpaperRepo.getConfigSnapshot();
             CounterModel counter = counterRepo.getActiveWallpaperCounter();
@@ -394,7 +426,8 @@ public class DayDriftWallpaperService extends WallpaperService {
             long minIntervalNs = (long) (1_000_000_000.0 / targetFps) - 1_500_000L;
 
             boolean skipThrottle = targetFps >= 115f;
-            if (!skipThrottle && lastDrawnFrameNanos != 0 && (frameTimeNanos - lastDrawnFrameNanos) < minIntervalNs && !needsStaticRedraw) {
+            if (!skipThrottle && lastDrawnFrameNanos != 0 && (frameTimeNanos - lastDrawnFrameNanos) < minIntervalNs
+                    && !needsStaticRedraw) {
                 choreographer.postFrameCallback(vsyncCallback);
                 return;
             }
@@ -403,18 +436,21 @@ public class DayDriftWallpaperService extends WallpaperService {
             if (isVideoMode(config)) {
                 if (directMediaPlayer == null) {
                     glRenderer.renderVideo(config, counter, nowMs);
-                    if (visible) choreographer.postFrameCallback(vsyncCallback);
+                    if (visible)
+                        choreographer.postFrameCallback(vsyncCallback);
                 }
                 return;
             }
 
             if (isMotionMode(config)) {
                 glRenderer.renderMotion(config, counter, nowMs, frameTimeNanos, currentParallaxX);
-                if (visible) choreographer.postFrameCallback(vsyncCallback);
+                if (visible)
+                    choreographer.postFrameCallback(vsyncCallback);
                 return;
             }
 
-            // Canvas Mode (Gradient / Solid / Photo) rendered on Hardware-Accelerated Canvas
+            // Canvas Mode (Gradient / Solid / Photo) rendered on Hardware-Accelerated
+            // Canvas
             drawCanvasFrame(config, counter, nowMs);
             needsStaticRedraw = false;
 
@@ -426,7 +462,8 @@ public class DayDriftWallpaperService extends WallpaperService {
                 return;
             }
 
-            boolean animating = !config.adaptiveRefreshRate || DayDriftWallpaperRenderer.needsContinuousAnimation(counter, nowMs);
+            boolean animating = !config.adaptiveRefreshRate
+                    || DayDriftWallpaperRenderer.needsContinuousAnimation(counter, nowMs);
             if (animating) {
                 choreographer.postFrameCallback(vsyncCallback);
             } else {
@@ -438,7 +475,8 @@ public class DayDriftWallpaperService extends WallpaperService {
         }
 
         private void renderSingleFrameNow(long frameTimeNanos) {
-            if (!surfaceValid) return;
+            if (!surfaceValid)
+                return;
             WallpaperConfig config = wallpaperRepo.getConfigSnapshot();
             CounterModel counter = counterRepo.getActiveWallpaperCounter();
             long nowMs = System.currentTimeMillis();
@@ -464,7 +502,8 @@ public class DayDriftWallpaperService extends WallpaperService {
 
         private void drawCanvasFrame(WallpaperConfig config, CounterModel counter, long nowMs) {
             SurfaceHolder holder = getSurfaceHolder();
-            if (holder == null || holder.getSurface() == null || !holder.getSurface().isValid()) return;
+            if (holder == null || holder.getSurface() == null || !holder.getSurface().isValid())
+                return;
 
             Canvas canvas = null;
             try {
@@ -481,7 +520,8 @@ public class DayDriftWallpaperService extends WallpaperService {
                 if (canvas != null) {
                     try {
                         holder.unlockCanvasAndPost(canvas);
-                    } catch (Exception ignored) {}
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         }
@@ -507,10 +547,16 @@ public class DayDriftWallpaperService extends WallpaperService {
                 directMediaPlayer.setOnPreparedListener(mp -> {
                     isDirectPrepared = true;
                     if (startPosition > 0) {
-                        try { mp.seekTo(startPosition); } catch (Exception ignored) {}
+                        try {
+                            mp.seekTo(startPosition);
+                        } catch (Exception ignored) {
+                        }
                     }
                     if (!isDirectPausedRequested) {
-                        try { mp.start(); } catch (Exception ignored) {}
+                        try {
+                            mp.start();
+                        } catch (Exception ignored) {
+                        }
                     }
                 });
                 directMediaPlayer.setOnErrorListener((mp, what, extra) -> {
@@ -528,12 +574,17 @@ public class DayDriftWallpaperService extends WallpaperService {
         private void releaseDirectMediaPlayer() {
             isDirectPrepared = false;
             if (directMediaPlayer != null) {
-                try { lastDirectPosition = directMediaPlayer.getCurrentPosition(); } catch (Exception ignored) {}
                 try {
-                    if (directMediaPlayer.isPlaying()) directMediaPlayer.stop();
+                    lastDirectPosition = directMediaPlayer.getCurrentPosition();
+                } catch (Exception ignored) {
+                }
+                try {
+                    if (directMediaPlayer.isPlaying())
+                        directMediaPlayer.stop();
                     directMediaPlayer.reset();
                     directMediaPlayer.release();
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
                 directMediaPlayer = null;
             }
         }

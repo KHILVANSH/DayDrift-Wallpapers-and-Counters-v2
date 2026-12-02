@@ -17,9 +17,11 @@ import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.opengl.GLUtils;
 import android.opengl.Matrix;
+import android.util.Log;
 import android.view.Surface;
 import com.daydrift.app.model.CounterModel;
 import com.daydrift.app.model.WallpaperConfig;
+import com.daydrift.app.util.RefreshRateHelper;
 import com.daydrift.app.util.VideoSanitizer;
 import com.daydrift.app.view.DayDriftWallpaperRenderer;
 
@@ -90,6 +92,9 @@ public class VideoWallpaperRenderer {
 
     private final Object frameLock = new Object();
     private boolean hasNewVideoFrame = false;
+    private long fpsWindowStartNanos = 0;
+    private int fpsRenderCount = 0;
+    private int fpsVideoFrameCount = 0;
 
     private static final String VERTEX_SHADER_VIDEO =
             "uniform mat4 uMVPMatrix;\n" +
@@ -227,6 +232,7 @@ public class VideoWallpaperRenderer {
         if (eglSurface == EGL14.EGL_NO_SURFACE) return false;
 
         if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) return false;
+        EGL14.eglSwapInterval(eglDisplay, 0);
 
         initGL();
         isInitialized = true;
@@ -326,6 +332,7 @@ public class VideoWallpaperRenderer {
         try {
             mediaPlayer = new MediaPlayer();
             if (videoSurface != null && videoSurface.isValid()) {
+                RefreshRateHelper.applySurfaceFrameRate(videoSurface, Math.max(60f, detectedVideoFps), false);
                 mediaPlayer.setSurface(videoSurface);
             }
             try (FileInputStream fis = new FileInputStream(f)) {
@@ -421,6 +428,7 @@ public class VideoWallpaperRenderer {
 
         drawCounterOverlay(config, counter, currentTimeMs);
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+        recordFpsSample("MOTION", false, frameTimeNanos);
     }
 
     public void renderVideo(WallpaperConfig config, CounterModel counter, long currentTimeMs) {
@@ -474,6 +482,22 @@ public class VideoWallpaperRenderer {
 
         drawCounterOverlay(config, counter, currentTimeMs);
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+        recordFpsSample("VIDEO", hasFrame, System.nanoTime());
+    }
+
+    private void recordFpsSample(String mode, boolean newVideoFrame, long nowNanos) {
+        if (fpsWindowStartNanos == 0) fpsWindowStartNanos = nowNanos;
+        fpsRenderCount++;
+        if (newVideoFrame) fpsVideoFrameCount++;
+        long elapsedNs = nowNanos - fpsWindowStartNanos;
+        if (elapsedNs >= 3_000_000_000L) {
+            float sec = elapsedNs / 1_000_000_000.0f;
+            Log.d("DayDriftFPS", String.format(java.util.Locale.US,
+                    "%s drawFps=%.1f videoDecodedFps=%.1f", mode, fpsRenderCount / sec, fpsVideoFrameCount / sec));
+            fpsWindowStartNanos = nowNanos;
+            fpsRenderCount = 0;
+            fpsVideoFrameCount = 0;
+        }
     }
 
     private void drawCounterOverlay(WallpaperConfig config, CounterModel counter, long currentTimeMs) {

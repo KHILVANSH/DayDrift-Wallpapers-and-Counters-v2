@@ -62,7 +62,7 @@
         android:id="@+id/tvTitlePreview"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Summer Festival 2026 🌴"
+        android:text="Summer Festival 2026"
         android:textColor="@color/text_primary"
         android:textSize="18sp"
         android:textStyle="bold"

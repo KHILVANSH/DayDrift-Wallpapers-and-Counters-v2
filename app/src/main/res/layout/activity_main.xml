@@ -160,17 +160,20 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOpenStudioFromCounters"
-                        style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
                         android:layout_height="34dp"
                         android:minHeight="0dp"
-                        android:paddingStart="12dp"
-                        android:paddingEnd="12dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
                         android:paddingTop="0dp"
                         android:paddingBottom="0dp"
                         android:text="Studio"
                         android:textSize="12sp"
                         android:textAllCaps="false"
+                        android:textColor="@color/text_primary"
+                        android:backgroundTint="@color/bg_surface_elevated"
+                        app:strokeColor="@color/border_card"
+                        app:strokeWidth="1dp"
                         app:cornerRadius="17dp" />
                 </LinearLayout>
 
@@ -246,6 +249,7 @@
             android:clipToPadding="false">
 
             <LinearLayout
+                android:id="@+id/studioLayoutRoot"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
@@ -264,7 +268,7 @@
                         android:layout_width="226dp"
                         android:layout_height="430dp"
                         android:background="@drawable/bg_preview_frame"
-                        android:padding="2dp"
+                        android:foreground="@drawable/bg_preview_frame_stroke"
                         android:elevation="8dp"
                         android:clipChildren="true"
                         android:clipToPadding="true">
@@ -444,7 +448,7 @@
                         android:checked="true" />
                 </LinearLayout>
 
-                <!-- Background Source Pills -->
+                <!-- Background Source 3x2 Grid -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -455,101 +459,141 @@
                     android:letterSpacing="0.08"
                     android:layout_marginBottom="8dp" />
 
-                <HorizontalScrollView
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:scrollbars="none"
+                    android:orientation="vertical"
                     android:layout_marginBottom="14dp">
 
                     <LinearLayout
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginBottom="8dp">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeMotion"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="8dp"
+                            android:text="Shaders"
+                            android:textAllCaps="false"
+                            android:textSize="12sp"
+                            android:maxLines="1"
+                            app:icon="@drawable/ic_motion"
+                            app:iconSize="15dp"
+                            app:iconPadding="5dp"
+                            app:cornerRadius="12dp"
+                            android:layout_marginEnd="4dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeGradient"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="8dp"
+                            android:text="@string/bg_gradient"
+                            android:textAllCaps="false"
+                            android:textSize="12sp"
+                            android:maxLines="1"
+                            app:icon="@drawable/ic_bg_gradient"
+                            app:iconSize="15dp"
+                            app:iconPadding="5dp"
+                            app:cornerRadius="12dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="4dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeSolid"
+                            android:layout_width="0dp"
+                            android:layout_height="40dp"
+                            android:layout_weight="1"
+                            android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="8dp"
+                            android:text="@string/bg_solid"
+                            android:textAllCaps="false"
+                            android:textSize="12sp"
+                            android:maxLines="1"
+                            app:icon="@drawable/ic_bg_solid"
+                            app:iconSize="15dp"
+                            app:iconPadding="5dp"
+                            app:cornerRadius="12dp"
+                            android:layout_marginStart="4dp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal">
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnModeMotion"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:minHeight="0dp"
-                            android:text="@string/bg_motion"
-                            android:textAllCaps="false"
-                            android:textSize="12sp"
-                            app:icon="@drawable/ic_motion"
-                            app:iconSize="16dp"
-                            app:iconPadding="6dp"
-                            app:cornerRadius="20dp"
-                            android:layout_marginEnd="8dp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnModeGradient"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:minHeight="0dp"
-                            android:text="@string/bg_gradient"
-                            android:textAllCaps="false"
-                            android:textSize="12sp"
-                            app:icon="@drawable/ic_bg_gradient"
-                            app:iconSize="16dp"
-                            app:iconPadding="6dp"
-                            app:cornerRadius="20dp"
-                            android:layout_marginEnd="8dp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnModeSolid"
-                            android:layout_width="wrap_content"
-                            android:layout_height="40dp"
-                            android:minHeight="0dp"
-                            android:text="@string/bg_solid"
-                            android:textAllCaps="false"
-                            android:textSize="12sp"
-                            app:icon="@drawable/ic_bg_solid"
-                            app:iconSize="16dp"
-                            app:iconPadding="6dp"
-                            app:cornerRadius="20dp"
-                            android:layout_marginEnd="8dp" />
-
-                        <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnModePhoto"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="40dp"
+                            android:layout_weight="1"
                             android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="8dp"
                             android:text="@string/bg_photo"
                             android:textAllCaps="false"
                             android:textSize="12sp"
+                            android:maxLines="1"
                             app:icon="@drawable/ic_bg_gallery"
-                            app:iconSize="16dp"
-                            app:iconPadding="6dp"
-                            app:cornerRadius="20dp"
-                            android:layout_marginEnd="8dp" />
+                            app:iconSize="15dp"
+                            app:iconPadding="5dp"
+                            app:cornerRadius="12dp"
+                            android:layout_marginEnd="4dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnModeUnsplash"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="40dp"
+                            android:layout_weight="1"
                             android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="8dp"
                             android:text="@string/bg_unsplash"
                             android:textAllCaps="false"
                             android:textSize="12sp"
+                            android:maxLines="1"
                             app:icon="@drawable/ic_bg_unsplash"
-                            app:iconSize="16dp"
-                            app:iconPadding="6dp"
-                            app:cornerRadius="20dp"
-                            android:layout_marginEnd="8dp" />
+                            app:iconSize="15dp"
+                            app:iconPadding="5dp"
+                            app:cornerRadius="12dp"
+                            android:layout_marginStart="4dp"
+                            android:layout_marginEnd="4dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnModeVideo"
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="40dp"
+                            android:layout_weight="1"
                             android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="8dp"
                             android:text="@string/bg_video"
                             android:textAllCaps="false"
                             android:textSize="12sp"
+                            android:maxLines="1"
                             app:icon="@drawable/ic_bg_video"
-                            app:iconSize="16dp"
-                            app:iconPadding="6dp"
-                            app:cornerRadius="20dp" />
+                            app:iconSize="15dp"
+                            app:iconPadding="5dp"
+                            app:cornerRadius="12dp"
+                            android:layout_marginStart="4dp" />
                     </LinearLayout>
-                </HorizontalScrollView>
+                </LinearLayout>
 
                 <!-- Panel: 120fps Live Motion Shaders -->
                 <LinearLayout
@@ -1173,10 +1217,11 @@
                         android:layout_height="46dp"
                         android:text="Choose Photo"
                         android:textAllCaps="false"
-                        android:backgroundTint="@color/secondary"
-                        android:textColor="@color/white"
+                        android:textStyle="bold"
+                        android:backgroundTint="@color/primary"
+                        android:textColor="@color/bg_dark"
                         app:icon="@drawable/ic_bg_gallery"
-                        app:iconTint="@color/white"
+                        app:iconTint="@color/bg_dark"
                         app:cornerRadius="12dp" />
                 </LinearLayout>
 
@@ -1278,10 +1323,11 @@
                             android:layout_marginEnd="6dp"
                             android:text="Choose Video"
                             android:textAllCaps="false"
-                            android:backgroundTint="@color/secondary"
-                            android:textColor="@color/white"
+                            android:textStyle="bold"
+                            android:backgroundTint="@color/primary"
+                            android:textColor="@color/bg_dark"
                             app:icon="@drawable/ic_bg_video"
-                            app:iconTint="@color/white"
+                            app:iconTint="@color/bg_dark"
                             app:cornerRadius="12dp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -1435,7 +1481,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="120FPS Display Engine"
+                        android:text="Refresh Rate &amp; Motion"
                         android:textColor="@color/text_primary"
                         android:textSize="16sp"
                         android:textStyle="bold"
@@ -1445,7 +1491,7 @@
                         android:id="@+id/tvHardwareRefreshBadge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Detected Panel Max: 120 Hz"
+                        android:text="Panel Max: 120 Hz"
                         android:textColor="@color/primary"
                         android:textSize="12sp"
                         android:textStyle="bold"
@@ -1471,10 +1517,13 @@
                             android:layout_height="38dp"
                             android:layout_weight="1"
                             android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="4dp"
                             android:text="Native"
                             android:textAllCaps="false"
                             android:textSize="12sp"
-                            android:layout_marginEnd="4dp"
+                            android:layout_marginEnd="3dp"
                             app:cornerRadius="10dp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -1483,11 +1532,14 @@
                             android:layout_height="38dp"
                             android:layout_weight="1"
                             android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="4dp"
                             android:text="60 Hz"
                             android:textAllCaps="false"
                             android:textSize="12sp"
-                            android:layout_marginStart="4dp"
-                            android:layout_marginEnd="4dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_marginEnd="3dp"
                             app:cornerRadius="10dp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -1496,11 +1548,14 @@
                             android:layout_height="38dp"
                             android:layout_weight="1"
                             android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="4dp"
                             android:text="90 Hz"
                             android:textAllCaps="false"
                             android:textSize="12sp"
-                            android:layout_marginStart="4dp"
-                            android:layout_marginEnd="4dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_marginEnd="3dp"
                             app:cornerRadius="10dp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -1509,10 +1564,30 @@
                             android:layout_height="38dp"
                             android:layout_weight="1"
                             android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="4dp"
                             android:text="120 Hz"
                             android:textAllCaps="false"
                             android:textSize="12sp"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginStart="3dp"
+                            android:layout_marginEnd="3dp"
+                            app:cornerRadius="10dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnFps144"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:minHeight="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:paddingHorizontal="4dp"
+                            android:text="144 Hz"
+                            android:textAllCaps="false"
+                            android:textSize="12sp"
+                            android:visibility="gone"
+                            android:layout_marginStart="3dp"
                             app:cornerRadius="10dp" />
                     </LinearLayout>
 
@@ -1520,7 +1595,7 @@
                         android:id="@+id/switchAdaptiveRefresh"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Adaptive Idle Pacing (Static wallpapers burst 120Hz for digit rolls only)"
+                        android:text="Throttle frame rate when wallpaper is static"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:checked="true"
@@ -1530,7 +1605,7 @@
                         android:id="@+id/switchParallax"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Launcher Parallax Shift on Page Swipe"
+                        android:text="Home screen wallpaper parallax on swipe"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:checked="true" />
@@ -1586,13 +1661,16 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSettingsApplyWallpaper"
-                            style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="wrap_content"
                             android:layout_height="36dp"
                             android:minHeight="0dp"
                             android:text="Set Active"
                             android:textAllCaps="false"
                             android:textSize="12sp"
+                            android:backgroundTint="@color/bg_surface_elevated"
+                            android:textColor="@color/text_primary"
+                            app:strokeColor="@color/border_card"
+                            app:strokeWidth="1dp"
                             app:cornerRadius="18dp" />
                     </LinearLayout>
 
@@ -1660,7 +1738,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Updates &amp; Compliance"
+                            android:text="App Updates"
                             android:textColor="@color/text_primary"
                             android:textSize="16sp"
                             android:textStyle="bold" />
@@ -1684,69 +1762,46 @@
                         android:id="@+id/switchAutoCheckUpdates"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Check for new releases when opening app"
+                        android:text="Automatic update checks and notifications"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:checked="true"
+                        android:layout_marginBottom="12dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCheckUpdates"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:text="Check for Updates"
+                        android:textAllCaps="false"
+                        android:textColor="@color/bg_dark"
+                        android:backgroundTint="@color/primary"
+                        android:textStyle="bold"
+                        app:icon="@drawable/ic_refresh"
+                        app:iconTint="@color/bg_dark"
+                        app:cornerRadius="12dp"
                         android:layout_marginBottom="12dp" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginBottom="14dp">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnCheckUpdates"
-                            android:layout_width="0dp"
-                            android:layout_height="44dp"
-                            android:layout_weight="1"
-                            android:text="Check Updates"
-                            android:textAllCaps="false"
-                            android:textColor="@color/bg_dark"
-                            android:backgroundTint="@color/primary"
-                            android:textStyle="bold"
-                            app:icon="@drawable/ic_refresh"
-                            app:iconTint="@color/bg_dark"
-                            app:cornerRadius="12dp"
-                            android:layout_marginEnd="6dp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnConfigurePat"
-                            android:layout_width="wrap_content"
-                            android:layout_height="44dp"
-                            android:text="Token"
-                            android:textAllCaps="false"
-                            android:textColor="@color/text_secondary"
-                            android:backgroundTint="@color/bg_surface_elevated"
-                            app:strokeColor="@color/border_card"
-                            app:strokeWidth="1dp"
-                            app:cornerRadius="12dp"
-                            android:layout_marginStart="6dp" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="top">
+                        android:gravity="center_vertical">
 
                         <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
                             android:src="@drawable/ic_shield_check"
-                            app:tint="@color/primary"
-                            android:layout_marginTop="2dp" />
+                            app:tint="@color/primary" />
 
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginStart="8dp"
-                            android:text="Privacy compliant: all countdowns and preferences stay local on device. Media selection uses Android Photo Picker with no broad storage permissions."
+                            android:text="Counters and preferences are stored locally on your device."
                             android:textColor="@color/text_secondary"
-                            android:textSize="12sp"
-                            android:lineSpacingExtra="2dp" />
+                            android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -1765,9 +1820,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/bg_surface"
-        app:itemIconTint="@color/primary"
-        app:itemTextColor="@color/text_primary"
-        app:itemActiveIndicatorStyle="@style/Widget.Material3.BottomNavigationView.ActiveIndicator"
+        app:itemIconTint="@color/selector_nav_icon"
+        app:itemTextColor="@color/selector_nav_text"
+        app:itemActiveIndicatorStyle="@style/Widget.DayDrift.BottomNav.ActiveIndicator"
         app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav_menu" />
 

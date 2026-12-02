@@ -79,7 +79,8 @@ public class LiveWallpaperPreviewView extends View {
         scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override
             public boolean onScale(ScaleGestureDetector detector) {
-                if (counterModel == null || !interactive) return false;
+                if (counterModel == null || !interactive)
+                    return false;
                 float newScale = counterModel.scale * detector.getScaleFactor();
                 counterModel.scale = Math.max(0.4f, Math.min(3.0f, newScale));
                 notifyTransform();
@@ -97,7 +98,8 @@ public class LiveWallpaperPreviewView extends View {
     public void setConfig(WallpaperConfig wallpaperConfig, CounterModel counterModel) {
         this.wallpaperConfig = wallpaperConfig;
         this.counterModel = counterModel;
-        this.scratchRenderModel = counterModel != null ? CounterModel.fromJsonObject(counterModel.toJsonObject()) : null;
+        this.scratchRenderModel = counterModel != null ? CounterModel.fromJsonObject(counterModel.toJsonObject())
+                : null;
         invalidate();
         checkTickingState();
     }
@@ -166,7 +168,8 @@ public class LiveWallpaperPreviewView extends View {
         super.onDraw(canvas);
         int w = getWidth();
         int h = getHeight();
-        if (w <= 0 || h <= 0) return;
+        if (w <= 0 || h <= 0)
+            return;
 
         long currentTime = System.currentTimeMillis();
         if (testAnimStartTime > 0) {
@@ -198,12 +201,20 @@ public class LiveWallpaperPreviewView extends View {
                 renderer.renderCounter(canvas, w, h, cardModel, currentTime);
             }
         } else {
+            // For Video previews, apply dim uniformly across full view width so no pillar seams appear
+            if (wallpaperConfig != null && WallpaperConfig.TYPE_VIDEO.equals(wallpaperConfig.backgroundType)
+                    && wallpaperConfig.dimPercent > 0) {
+                int alpha = (int) (255 * (Math.min(wallpaperConfig.dimPercent, 85) / 100.0f));
+                canvas.drawColor(Color.argb(alpha, 0, 0, 0));
+            }
+
             DisplayMetrics dm = getContext().getResources().getDisplayMetrics();
             int screenW = Math.min(dm.widthPixels, dm.heightPixels);
             int screenH = Math.max(dm.widthPixels, dm.heightPixels);
 
             float uniformScale = Math.min((float) w / (float) screenW, (float) h / (float) screenH);
-            if (uniformScale <= 0f) uniformScale = 1.0f;
+            if (uniformScale <= 0f)
+                uniformScale = 1.0f;
 
             float drawW = screenW * uniformScale;
             float drawH = screenH * uniformScale;
@@ -215,8 +226,11 @@ public class LiveWallpaperPreviewView extends View {
             canvas.scale(uniformScale, uniformScale);
             canvas.clipRect(0, 0, screenW, screenH);
 
-            // Background (skip if GLMotionTextureView or Video TextureView renders underneath)
-            if (wallpaperConfig != null && !WallpaperConfig.TYPE_MOTION.equals(wallpaperConfig.backgroundType)) {
+            // Background (skip if GLMotionTextureView or Video TextureView renders
+            // underneath)
+            if (wallpaperConfig != null
+                    && !WallpaperConfig.TYPE_MOTION.equals(wallpaperConfig.backgroundType)
+                    && !WallpaperConfig.TYPE_VIDEO.equals(wallpaperConfig.backgroundType)) {
                 renderer.renderBackground(canvas, screenW, screenH, wallpaperConfig);
             }
 
@@ -298,7 +312,8 @@ public class LiveWallpaperPreviewView extends View {
             return super.onTouchEvent(event);
         }
 
-        // Prevent parent ScrollView from stealing vertical drag gestures during placement edits
+        // Prevent parent ScrollView from stealing vertical drag gestures during
+        // placement edits
         ViewParent parent = getParent();
         if (parent != null) {
             int actionMasked = event.getActionMasked();
@@ -334,17 +349,22 @@ public class LiveWallpaperPreviewView extends View {
                             DisplayMetrics dm = getContext().getResources().getDisplayMetrics();
                             int screenW = Math.min(dm.widthPixels, dm.heightPixels);
                             int screenH = Math.max(dm.widthPixels, dm.heightPixels);
-                            float uniformScale = Math.min((float) getWidth() / (float) screenW, (float) getHeight() / (float) screenH);
+                            float uniformScale = Math.min((float) getWidth() / (float) screenW,
+                                    (float) getHeight() / (float) screenH);
                             float drawW = screenW * uniformScale;
                             float drawH = screenH * uniformScale;
 
                             if (drawW > 0 && drawH > 0) {
-                                counterModel.xOffset = Math.max(0.05f, Math.min(0.95f, counterModel.xOffset + (dx / drawW)));
-                                counterModel.yOffset = Math.max(0.05f, Math.min(0.95f, counterModel.yOffset + (dy / drawH)));
+                                counterModel.xOffset = Math.max(0.05f,
+                                        Math.min(0.95f, counterModel.xOffset + (dx / drawW)));
+                                counterModel.yOffset = Math.max(0.05f,
+                                        Math.min(0.95f, counterModel.yOffset + (dy / drawH)));
                             }
                         } else {
-                            counterModel.xOffset = Math.max(0.05f, Math.min(0.95f, counterModel.xOffset + (dx / getWidth())));
-                            counterModel.yOffset = Math.max(0.05f, Math.min(0.95f, counterModel.yOffset + (dy / getHeight())));
+                            counterModel.xOffset = Math.max(0.05f,
+                                    Math.min(0.95f, counterModel.xOffset + (dx / getWidth())));
+                            counterModel.yOffset = Math.max(0.05f,
+                                    Math.min(0.95f, counterModel.yOffset + (dy / getHeight())));
                         }
 
                         lastTouchX = x;
@@ -394,7 +414,8 @@ public class LiveWallpaperPreviewView extends View {
 
     private void notifyTransform() {
         if (transformListener != null && counterModel != null) {
-            transformListener.onTransformChanged(counterModel.xOffset, counterModel.yOffset, counterModel.scale, counterModel.rotation);
+            transformListener.onTransformChanged(counterModel.xOffset, counterModel.yOffset, counterModel.scale,
+                    counterModel.rotation);
         }
     }
 }

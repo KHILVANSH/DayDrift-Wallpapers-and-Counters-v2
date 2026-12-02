@@ -59,6 +59,10 @@
         <item name="colorOnSurfaceVariant">@color/text_secondary</item>
     </style>
 
+    <style name="Widget.DayDrift.BottomNav.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/primary_container</item>
+    </style>
+
     <style name="DayDriftAnimation.Activity" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/slide_in_right</item>
         <item name="android:activityOpenExitAnimation">@anim/slide_out_left</item>

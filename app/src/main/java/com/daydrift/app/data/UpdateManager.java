@@ -71,9 +71,9 @@ public class UpdateManager {
     public static final String EXTRA_RELEASE_URL = "extra_release_url";
     public static final String EXTRA_RELEASE_SIZE = "extra_release_size";
 
-    // Standard Android Chrome Mobile User-Agent to bypass restrictive CDN rate limiting
-    private static final String DOWNLOAD_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36";
+    // Standard Android Chrome Mobile User-Agent to bypass restrictive CDN rate
+    // limiting
+    private static final String DOWNLOAD_USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36";
 
     private static final OkHttpClient SHARED_CLIENT = new OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -393,7 +393,8 @@ public class UpdateManager {
 
             if (trimmed.startsWith("### ")) {
                 String title = trimmed.substring(4).replaceAll("\\*\\*", "");
-                html.append("<br><font color=\"#21C998\"><b>▶ ").append(title.toUpperCase(Locale.ROOT)).append("</b></font><br>");
+                html.append("<br><font color=\"#21C998\"><b>▶ ").append(title.toUpperCase(Locale.ROOT))
+                        .append("</b></font><br>");
             } else if (trimmed.startsWith("#### ")) {
                 String title = trimmed.substring(5).replaceAll("\\*\\*", "");
                 html.append("<br><font color=\"#06B6D4\"><b>• ").append(title).append("</b></font><br>");
@@ -403,18 +404,24 @@ public class UpdateManager {
 
                 if (item.toLowerCase(Locale.ROOT).contains("new") || item.toLowerCase(Locale.ROOT).contains("added")) {
                     item = "<font color=\"#21C998\"><b>[NEW]</b></font> " + item;
-                } else if (item.toLowerCase(Locale.ROOT).contains("speed") || item.toLowerCase(Locale.ROOT).contains("fast") || item.toLowerCase(Locale.ROOT).contains("performance")) {
+                } else if (item.toLowerCase(Locale.ROOT).contains("speed")
+                        || item.toLowerCase(Locale.ROOT).contains("fast")
+                        || item.toLowerCase(Locale.ROOT).contains("performance")) {
                     item = "<font color=\"#06B6D4\"><b>[SPEED]</b></font> " + item;
-                } else if (item.toLowerCase(Locale.ROOT).contains("fix") || item.toLowerCase(Locale.ROOT).contains("resolved")) {
+                } else if (item.toLowerCase(Locale.ROOT).contains("fix")
+                        || item.toLowerCase(Locale.ROOT).contains("resolved")) {
                     item = "<font color=\"#FB7185\"><b>[FIX]</b></font> " + item;
-                } else if (item.toLowerCase(Locale.ROOT).contains("design") || item.toLowerCase(Locale.ROOT).contains("ui") || item.toLowerCase(Locale.ROOT).contains("gradient")) {
+                } else if (item.toLowerCase(Locale.ROOT).contains("design")
+                        || item.toLowerCase(Locale.ROOT).contains("ui")
+                        || item.toLowerCase(Locale.ROOT).contains("gradient")) {
                     item = "<font color=\"#A78BFA\"><b>[UI]</b></font> " + item;
                 }
                 html.append("&nbsp;&nbsp;•&nbsp;&nbsp;").append(item).append("<br>");
             } else if (trimmed.startsWith("  - ") || trimmed.startsWith("  * ")) {
                 String item = trimmed.substring(4);
                 item = item.replaceAll("\\*\\*(.*?)\\*\\*", "<b>$1</b>");
-                html.append("&nbsp;&nbsp;&nbsp;&nbsp;▸&nbsp;&nbsp;<font color=\"#94A3B8\">").append(item).append("</font><br>");
+                html.append("&nbsp;&nbsp;&nbsp;&nbsp;▸&nbsp;&nbsp;<font color=\"#94A3B8\">").append(item)
+                        .append("</font><br>");
             } else {
                 String item = trimmed.replaceAll("\\*\\*(.*?)\\*\\*", "<b>$1</b>");
                 html.append(item).append("<br>");
@@ -429,7 +436,8 @@ public class UpdateManager {
     }
 
     /**
-     * Modernized Update Dialog with beautiful changelog rendering and in-dialog progress bar
+     * Modernized Update Dialog with beautiful changelog rendering and in-dialog
+     * progress bar
      */
     public void showUpdateDialog(Activity activity, String releaseName, String tagName, String releaseNotes,
             String apkUrl, long expectedSize) {
@@ -515,7 +523,7 @@ public class UpdateManager {
                 Color.parseColor("#6366F1"), // Indigo
                 Color.parseColor("#EC4899"), // Pink
                 Color.parseColor("#F59E0B"), // Amber
-                Color.parseColor("#21C998")  // Back to Mint
+                Color.parseColor("#21C998") // Back to Mint
         };
 
         android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(0f, colors.length - 1);
@@ -549,7 +557,8 @@ public class UpdateManager {
     }
 
     /**
-     * High-speed buffered stream download with sliding-window speed monitoring and automatic edge mirror fallback
+     * High-speed buffered stream download with sliding-window speed monitoring and
+     * automatic edge mirror fallback
      */
     private void startHighSpeedDownload(Activity activity, AlertDialog dialog, String apkUrl, String tagName,
             long expectedSize, TextView tvStatus, TextView tvSpeed, ProgressBar progressBar,
@@ -590,7 +599,8 @@ public class UpdateManager {
                 .header("Accept-Encoding", "identity") // Raw binary without gzip framing overhead
                 .header("Connection", "keep-alive");
 
-        // Only pass token if downloading directly through private api.github.com endpoint
+        // Only pass token if downloading directly through private api.github.com
+        // endpoint
         String token = getGithubToken(activity);
         if (token != null && !token.isEmpty() && targetUrl.contains("api.github.com")) {
             reqBuilder.header("Authorization", "Bearer " + token);
@@ -627,7 +637,8 @@ public class UpdateManager {
                     contentLength = expectedSize;
                 }
 
-                // Store in internal cache directory on high-speed NVMe flash storage (bypasses Scoped Storage FUSE overhead)
+                // Store in internal cache directory on high-speed NVMe flash storage (bypasses
+                // Scoped Storage FUSE overhead)
                 File destDir = activity.getCacheDir();
                 File apkFile = new File(destDir, "DayDrift-" + tagName + ".apk");
 
@@ -652,7 +663,8 @@ public class UpdateManager {
 
                         long now = System.currentTimeMillis();
 
-                        // Update metrics every 150ms using a sliding-window calculation for real-time instantaneous speed
+                        // Update metrics every 150ms using a sliding-window calculation for real-time
+                        // instantaneous speed
                         if (now - lastSpeedUpdate >= 150 || (contentLength > 0 && totalBytesRead == contentLength)) {
                             long timeDelta = now - lastWindowTime;
                             long bytesDelta = totalBytesRead - lastWindowBytes;
@@ -676,7 +688,8 @@ public class UpdateManager {
                                     tvPercent.setText(percent + "%");
                                     double curMB = currentRead / (1024.0 * 1024.0);
                                     double totMB = totalLen / (1024.0 * 1024.0);
-                                    tvSize.setText(String.format(Locale.getDefault(), "%.1f MB / %.1f MB", curMB, totMB));
+                                    tvSize.setText(
+                                            String.format(Locale.getDefault(), "%.1f MB / %.1f MB", curMB, totMB));
                                 } else {
                                     double curMB = currentRead / (1024.0 * 1024.0);
                                     tvSize.setText(String.format(Locale.getDefault(), "%.1f MB downloaded", curMB));
@@ -685,7 +698,8 @@ public class UpdateManager {
                                 if (speedToDisplay >= 1.0) {
                                     tvSpeed.setText(String.format(Locale.getDefault(), "%.1f MB/s", speedToDisplay));
                                 } else if (speedToDisplay > 0) {
-                                    tvSpeed.setText(String.format(Locale.getDefault(), "%.0f KB/s", speedToDisplay * 1024.0));
+                                    tvSpeed.setText(
+                                            String.format(Locale.getDefault(), "%.0f KB/s", speedToDisplay * 1024.0));
                                 }
                             });
                         }
@@ -717,7 +731,8 @@ public class UpdateManager {
                     && !activity.getPackageManager().canRequestPackageInstalls()) {
                 new MaterialAlertDialogBuilder(activity, R.style.ThemeOverlay_DayDrift_AlertDialog)
                         .setTitle("Allow App Installs")
-                        .setMessage("Enable \"Install unknown apps\" for DayDrift to finish installing the downloaded update.")
+                        .setMessage(
+                                "Enable \"Install unknown apps\" for DayDrift to finish installing the downloaded update.")
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Open Settings", (d, w) -> {
                             Intent settingsIntent = new Intent(

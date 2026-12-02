@@ -104,6 +104,14 @@ public class GLMotionTextureView extends TextureView implements TextureView.Surf
     public void setConfig(WallpaperConfig config) {
         if (config != null) {
             this.configSnapshot = config.copy();
+            if (glHandler != null && surfaceReady && windowSurface != null && windowSurface.isValid()) {
+                glHandler.post(() -> {
+                    if (windowSurface != null && windowSurface.isValid()) {
+                        float fps = RefreshRateHelper.resolveTargetFps(getContext(), configSnapshot, 0f);
+                        RefreshRateHelper.applySurfaceFrameRate(windowSurface, fps, false);
+                    }
+                });
+            }
         }
     }
 
@@ -218,6 +226,7 @@ public class GLMotionTextureView extends TextureView implements TextureView.Surf
         int[] surfAttrs = { EGL14.EGL_NONE };
         eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, configs[0], windowSurface, surfAttrs, 0);
         EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext);
+        EGL14.eglSwapInterval(eglDisplay, 0);
         loadedScene = null;
         lastClockNanos = 0;
     }
@@ -289,6 +298,22 @@ public class GLMotionTextureView extends TextureView implements TextureView.Surf
         GLES20.glDisableVertexAttribArray(aTex);
 
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+        recordPreviewFps(frameTimeNanos);
+    }
+
+    private long fpsPreviewStartNs = 0;
+    private int fpsPreviewCount = 0;
+
+    private void recordPreviewFps(long nowNanos) {
+        if (fpsPreviewStartNs == 0) fpsPreviewStartNs = nowNanos;
+        fpsPreviewCount++;
+        long elapsed = nowNanos - fpsPreviewStartNs;
+        if (elapsed >= 2_500_000_000L) {
+            android.util.Log.d("DayDriftFPS", String.format(java.util.Locale.US,
+                    "PREVIEW_SHADER drawFps=%.1f", fpsPreviewCount / (elapsed / 1_000_000_000.0f)));
+            fpsPreviewStartNs = nowNanos;
+            fpsPreviewCount = 0;
+        }
     }
 
     private void releaseEGL() {

@@ -112,7 +112,8 @@ public class FontManager {
         addAssetFont("syne", "Syne Brutalist", CAT_SANS, "Syne.ttf", Typeface.BOLD, 800);
         addAssetFont("unbounded", "Unbounded Display", CAT_SANS, "Unbounded.ttf", Typeface.BOLD, 800);
         addAssetFont("comfortaa", "Comfortaa Rounded", CAT_SANS, "Comfortaa.ttf", Typeface.BOLD, 700);
-        addAssetFont("century-gothic-bold", "Century Gothic Bold", CAT_SANS, "CenturyGothic-Bold.ttf", Typeface.BOLD, 700);
+        addAssetFont("century-gothic-bold", "Century Gothic Bold", CAT_SANS, "CenturyGothic-Bold.ttf", Typeface.BOLD,
+                700);
         addAssetFont("century-gothic", "Century Gothic", CAT_SANS, "CenturyGothic-Regular.ttf", Typeface.NORMAL, 400);
         addAssetFont("bahnschrift", "Bahnschrift DIN", CAT_SANS, "Bahnschrift.ttf", Typeface.BOLD, 600);
         addAssetFont("verdana-bold", "Verdana Bold", CAT_SANS, "Verdana-Bold.ttf", Typeface.BOLD, 700);
@@ -178,8 +179,10 @@ public class FontManager {
         addAssetFont("brush-script", "Brush Script MT", CAT_SCRIPT, "BrushScript.ttf", Typeface.ITALIC, 600);
         addAssetFont("mistral", "Mistral Casual", CAT_SCRIPT, "Mistral.ttf", Typeface.NORMAL, 500);
         addAssetFont("freestyle-script", "Freestyle Script", CAT_SCRIPT, "FreestyleScript.ttf", Typeface.NORMAL, 400);
-        addAssetFont("lucida-handwriting", "Lucida Handwriting", CAT_SCRIPT, "LucidaHandwriting.ttf", Typeface.NORMAL, 500);
-        addAssetFont("lucida-calligraphy", "Lucida Calligraphy", CAT_SCRIPT, "LucidaCalligraphy.ttf", Typeface.ITALIC, 500);
+        addAssetFont("lucida-handwriting", "Lucida Handwriting", CAT_SCRIPT, "LucidaHandwriting.ttf", Typeface.NORMAL,
+                500);
+        addAssetFont("lucida-calligraphy", "Lucida Calligraphy", CAT_SCRIPT, "LucidaCalligraphy.ttf", Typeface.ITALIC,
+                500);
         addAssetFont("ink-free", "Ink Free Casual", CAT_SCRIPT, "InkFree.ttf", Typeface.NORMAL, 500);
         addAssetFont("rage-italic", "Rage Italic Brush", CAT_SCRIPT, "RageItalic.ttf", Typeface.ITALIC, 600);
         addAssetFont("pristina", "Pristina Calligraphic", CAT_SCRIPT, "Pristina.ttf", Typeface.NORMAL, 500);
@@ -314,7 +317,8 @@ public class FontManager {
     }
 
     public synchronized FontItem getFontItem(String fontId) {
-        if (fontId == null) return null;
+        if (fontId == null)
+            return null;
         return fontMap.get(fontId.toLowerCase(Locale.ROOT).trim());
     }
 
