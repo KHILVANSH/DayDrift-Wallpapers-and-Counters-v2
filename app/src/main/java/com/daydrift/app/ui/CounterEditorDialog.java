@@ -36,6 +36,7 @@ import com.daydrift.app.render.GLMotionTextureView;
 import com.daydrift.app.view.LiveWallpaperPreviewView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
@@ -483,8 +484,10 @@ public class CounterEditorDialog {
                     previewView.setConfig(bgConfig, workingModel);
                 }));
 
+        MaterialSwitch switchEnabled = view.findViewById(R.id.switchEditorCounterEnabled);
         MaterialCheckBox cbHome = view.findViewById(R.id.cbShowOnHome);
         MaterialCheckBox cbLock = view.findViewById(R.id.cbShowOnLock);
+        switchEnabled.setChecked(existingCounter == null || existingCounter.isEnabled);
         cbHome.setChecked(existingCounter == null || existingCounter.isVisibleOnWallpaper);
         cbLock.setChecked(existingCounter == null || existingCounter.isVisibleOnLockWallpaper);
 
@@ -496,6 +499,7 @@ public class CounterEditorDialog {
                 titleStr = "Untitled Event";
             }
             workingModel.title = titleStr;
+            workingModel.isEnabled = switchEnabled.isChecked();
             workingModel.isVisibleOnWallpaper = cbHome.isChecked();
             workingModel.isVisibleOnLockWallpaper = cbLock.isChecked();
             if (listener != null) {

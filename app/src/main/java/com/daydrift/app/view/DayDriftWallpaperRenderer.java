@@ -16,6 +16,7 @@ import com.daydrift.app.model.GradientConfig;
 import com.daydrift.app.model.WallpaperConfig;
 
 import java.io.File;
+import java.util.List;
 import java.util.Locale;
 
 public class DayDriftWallpaperRenderer {
@@ -53,8 +54,18 @@ public class DayDriftWallpaperRenderer {
         this.parallaxOffset = parallaxOffset;
     }
 
+    public static boolean needsContinuousAnimation(List<CounterModel> counters, long currentTime) {
+        if (counters == null || counters.isEmpty()) return false;
+        for (CounterModel counter : counters) {
+            if (needsContinuousAnimation(counter, currentTime)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean needsContinuousAnimation(CounterModel counter, long currentTime) {
-        if (counter == null || !counter.isVisibleOnWallpaper) return false;
+        if (counter == null || !counter.isEnabled || !counter.isVisibleOnWallpaper) return false;
         String style = counter.layoutStyle != null ? counter.layoutStyle : CounterModel.STYLE_CLASSIC;
         if (CounterModel.STYLE_SPEEDO_GAUGE.equals(style)
                 || CounterModel.STYLE_ARC_DIAL.equals(style)
@@ -83,8 +94,27 @@ public class DayDriftWallpaperRenderer {
         }
 
         boolean showCounters = wallpaperConfig == null || wallpaperConfig.showCountersOnWallpaper;
-        if (showCounters && counter != null && counter.isVisibleOnWallpaper) {
+        if (showCounters && counter != null && counter.isEnabled && counter.isVisibleOnWallpaper) {
             renderCounter(canvas, width, height, counter, currentTime);
+        }
+    }
+
+    public void render(Canvas canvas, int width, int height, WallpaperConfig wallpaperConfig,
+            List<CounterModel> counters, long currentTime) {
+        if (canvas == null || width <= 0 || height <= 0)
+            return;
+
+        if (wallpaperConfig != null) {
+            renderBackground(canvas, width, height, wallpaperConfig);
+        }
+
+        boolean showCounters = wallpaperConfig == null || wallpaperConfig.showCountersOnWallpaper;
+        if (showCounters && counters != null && !counters.isEmpty()) {
+            for (CounterModel counter : counters) {
+                if (counter != null && counter.isEnabled && counter.isVisibleOnWallpaper) {
+                    renderCounter(canvas, width, height, counter, currentTime);
+                }
+            }
         }
     }
 

@@ -15,6 +15,9 @@ import android.view.ViewParent;
 import com.daydrift.app.model.CounterModel;
 import com.daydrift.app.model.WallpaperConfig;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class LiveWallpaperPreviewView extends View {
     public interface OnTransformChangeListener {
         void onTransformChanged(float xOffset, float yOffset, float scale, float rotation);
@@ -26,6 +29,7 @@ public class LiveWallpaperPreviewView extends View {
     private int previewMode = MODE_PHONE_MOCKUP;
     private DayDriftWallpaperRenderer renderer;
     private WallpaperConfig wallpaperConfig;
+    private final List<CounterModel> activeCounters = new ArrayList<>();
     private CounterModel counterModel;
     private CounterModel scratchRenderModel;
 
@@ -97,11 +101,48 @@ public class LiveWallpaperPreviewView extends View {
 
     public void setConfig(WallpaperConfig wallpaperConfig, CounterModel counterModel) {
         this.wallpaperConfig = wallpaperConfig;
-        this.counterModel = counterModel;
-        this.scratchRenderModel = counterModel != null ? CounterModel.fromJsonObject(counterModel.toJsonObject())
+        this.activeCounters.clear();
+        if (counterModel != null) {
+            CounterModel copy = CounterModel.fromJsonObject(counterModel.toJsonObject());
+            this.activeCounters.add(copy);
+            this.counterModel = copy;
+        } else {
+            this.counterModel = null;
+        }
+        this.scratchRenderModel = this.counterModel != null
+                ? CounterModel.fromJsonObject(this.counterModel.toJsonObject())
                 : null;
         invalidate();
         checkTickingState();
+    }
+
+    public void setConfig(WallpaperConfig wallpaperConfig, List<CounterModel> counters) {
+        this.wallpaperConfig = wallpaperConfig;
+        String prevSelectedId = this.counterModel != null ? this.counterModel.id : null;
+        this.activeCounters.clear();
+        CounterModel preserved = null;
+        if (counters != null) {
+            for (CounterModel c : counters) {
+                if (c != null) {
+                    CounterModel copy = CounterModel.fromJsonObject(c.toJsonObject());
+                    this.activeCounters.add(copy);
+                    if (prevSelectedId != null && prevSelectedId.equals(copy.id)) {
+                        preserved = copy;
+                    }
+                }
+            }
+        }
+        this.counterModel = preserved != null ? preserved
+                : (this.activeCounters.isEmpty() ? null : this.activeCounters.get(0));
+        this.scratchRenderModel = this.counterModel != null
+                ? CounterModel.fromJsonObject(this.counterModel.toJsonObject())
+                : null;
+        invalidate();
+        checkTickingState();
+    }
+
+    public CounterModel getSelectedCounter() {
+        return counterModel;
     }
 
     public void setInteractive(boolean interactive) {
@@ -235,12 +276,15 @@ public class LiveWallpaperPreviewView extends View {
                 renderer.renderBackground(canvas, screenW, screenH, wallpaperConfig);
             }
 
-            boolean showCounter = (wallpaperConfig == null || wallpaperConfig.showCountersOnWallpaper)
-                    && counterModel != null && counterModel.isVisibleOnWallpaper;
-            if (showCounter) {
-                CounterModel previewModel = ensureScratchCopy(counterModel);
-                previewModel.isVisibleOnWallpaper = true;
-                renderer.renderCounter(canvas, screenW, screenH, previewModel, currentTime);
+            boolean masterShow = wallpaperConfig == null || wallpaperConfig.showCountersOnWallpaper;
+            if (masterShow && !activeCounters.isEmpty()) {
+                for (CounterModel item : activeCounters) {
+                    if (item != null && item.isEnabled && item.isVisibleOnWallpaper) {
+                        CounterModel previewModel = ensureScratchCopy(item);
+                        previewModel.isVisibleOnWallpaper = true;
+                        renderer.renderCounter(canvas, screenW, screenH, previewModel, currentTime);
+                    }
+                }
             } else if (wallpaperConfig != null && !wallpaperConfig.showCountersOnWallpaper) {
                 drawDisabledBadge(canvas, screenW, screenH);
             }
@@ -258,6 +302,7 @@ public class LiveWallpaperPreviewView extends View {
         scratchRenderModel.emoji = source.emoji;
         scratchRenderModel.targetTimestamp = source.targetTimestamp;
         scratchRenderModel.isCountUp = source.isCountUp;
+        scratchRenderModel.isEnabled = source.isEnabled;
         scratchRenderModel.countColor = source.countColor;
         scratchRenderModel.countGradient = source.countGradient;
         scratchRenderModel.titleColor = source.titleColor;
@@ -336,6 +381,7 @@ public class LiveWallpaperPreviewView extends View {
 
             switch (action) {
                 case MotionEvent.ACTION_DOWN:
+                    selectClosestCounter(x, y);
                     lastTouchX = x;
                     lastTouchY = y;
                     isDragging = true;
@@ -411,6 +457,45 @@ public class LiveWallpaperPreviewView extends View {
     @Override
     public boolean performClick() {
         return super.performClick();
+    }
+
+    private void selectClosestCounter(float touchX, float touchY) {
+        if (activeCounters.size() <= 1 || getWidth() <= 0 || getHeight() <= 0) {
+            return;
+        }
+        float normX;
+        float normY;
+        if (previewMode == MODE_PHONE_MOCKUP) {
+            DisplayMetrics dm = getContext().getResources().getDisplayMetrics();
+            int screenW = Math.min(dm.widthPixels, dm.heightPixels);
+            int screenH = Math.max(dm.widthPixels, dm.heightPixels);
+            float uniformScale = Math.min((float) getWidth() / (float) screenW,
+                    (float) getHeight() / (float) screenH);
+            float drawW = screenW * uniformScale;
+            float drawH = screenH * uniformScale;
+            float left = (getWidth() - drawW) / 2.0f;
+            float top = (getHeight() - drawH) / 2.0f;
+            normX = drawW > 0 ? (touchX - left) / drawW : 0.5f;
+            normY = drawH > 0 ? (touchY - top) / drawH : 0.5f;
+        } else {
+            normX = touchX / getWidth();
+            normY = touchY / getHeight();
+        }
+        CounterModel best = null;
+        float bestDistSq = Float.MAX_VALUE;
+        for (CounterModel c : activeCounters) {
+            if (c == null || !c.isEnabled || !c.isVisibleOnWallpaper) continue;
+            float dx = c.xOffset - normX;
+            float dy = c.yOffset - normY;
+            float distSq = dx * dx + dy * dy;
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                best = c;
+            }
+        }
+        if (best != null) {
+            counterModel = best;
+        }
     }
 
     private void notifyTransform() {

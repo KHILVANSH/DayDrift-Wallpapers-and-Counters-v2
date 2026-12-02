@@ -14,8 +14,10 @@ import java.io.FileInputStream;
 import java.nio.ByteBuffer;
 
 /**
- * Sanitizes wallpaper video files by copying ONLY the video stream into a clean,
- * audio-free MP4 container with zero re-encoding and full orientation/FPS preservation.
+ * Sanitizes wallpaper video files by copying ONLY the video stream into a
+ * clean,
+ * audio-free MP4 container with zero re-encoding and full orientation/FPS
+ * preservation.
  */
 public class VideoSanitizer {
     private static final String TAG = "VideoSanitizer";
@@ -39,9 +41,11 @@ public class VideoSanitizer {
     }
 
     public static boolean needsSanitization(String path) {
-        if (path == null) return false;
+        if (path == null)
+            return false;
         File f = new File(path);
-        if (!f.exists() || f.getName().startsWith("silent_")) return false;
+        if (!f.exists() || f.getName().startsWith("silent_"))
+            return false;
         MediaExtractor extractor = new MediaExtractor();
         try {
             extractor.setDataSource(path);
@@ -55,7 +59,10 @@ public class VideoSanitizer {
         } catch (Exception e) {
             return false;
         } finally {
-            try { extractor.release(); } catch (Exception ignored) {}
+            try {
+                extractor.release();
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -67,9 +74,11 @@ public class VideoSanitizer {
         boolean hasAudio = false;
         long size = 0;
 
-        if (path == null) return new VideoMetadata(0, 0, 0, 60f, true, 0);
+        if (path == null)
+            return new VideoMetadata(0, 0, 0, 60f, true, 0);
         File f = new File(path);
-        if (!f.exists()) return new VideoMetadata(0, 0, 0, 60f, true, 0);
+        if (!f.exists())
+            return new VideoMetadata(0, 0, 0, 60f, true, 0);
         size = f.length();
 
         MediaExtractor extractor = new MediaExtractor();
@@ -89,7 +98,10 @@ public class VideoSanitizer {
                         try {
                             fps = format.getInteger(MediaFormat.KEY_FRAME_RATE);
                         } catch (Exception e) {
-                            try { fps = format.getFloat(MediaFormat.KEY_FRAME_RATE); } catch (Exception ignored) {}
+                            try {
+                                fps = format.getFloat(MediaFormat.KEY_FRAME_RATE);
+                            } catch (Exception ignored) {
+                            }
                         }
                     }
                 } else if (mime != null && mime.startsWith("audio/")) {
@@ -98,37 +110,50 @@ public class VideoSanitizer {
             }
         } catch (Exception ignored) {
         } finally {
-            try { extractor.release(); } catch (Exception ignored) {}
+            try {
+                extractor.release();
+            } catch (Exception ignored) {
+            }
         }
 
         MediaMetadataRetriever mmr = new MediaMetadataRetriever();
         try (FileInputStream fis = new FileInputStream(f)) {
             mmr.setDataSource(fis.getFD());
             String durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
-            if (durStr != null) durMs = Long.parseLong(durStr);
+            if (durStr != null)
+                durMs = Long.parseLong(durStr);
             if (w == 0 || h == 0) {
                 String wStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
                 String hStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
-                if (wStr != null) w = Integer.parseInt(wStr);
-                if (hStr != null) h = Integer.parseInt(hStr);
+                if (wStr != null)
+                    w = Integer.parseInt(wStr);
+                if (hStr != null)
+                    h = Integer.parseInt(hStr);
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && fps <= 0f) {
                 String captureRate = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE);
-                if (captureRate != null) fps = Float.parseFloat(captureRate);
+                if (captureRate != null)
+                    fps = Float.parseFloat(captureRate);
             }
         } catch (Exception ignored) {
         } finally {
-            try { mmr.release(); } catch (Exception ignored) {}
+            try {
+                mmr.release();
+            } catch (Exception ignored) {
+            }
         }
 
-        if (fps <= 0f) fps = 60.0f;
+        if (fps <= 0f)
+            fps = 60.0f;
         return new VideoMetadata(w, h, durMs, fps, !hasAudio, size);
     }
 
     public static String sanitizeVideo(Context context, String originalPath) {
-        if (originalPath == null) return null;
+        if (originalPath == null)
+            return null;
         File origFile = new File(originalPath);
-        if (!origFile.exists()) return originalPath;
+        if (!origFile.exists())
+            return originalPath;
 
         if (origFile.getName().startsWith("silent_")) {
             return originalPath;
@@ -159,7 +184,8 @@ public class VideoSanitizer {
             }
 
             File outDir = new File(context.getFilesDir(), "user_media");
-            if (!outDir.exists()) outDir.mkdirs();
+            if (!outDir.exists())
+                outDir.mkdirs();
             File outFile = new File(outDir, "silent_" + origFile.getName());
 
             if (outFile.exists() && outFile.length() > 0) {
@@ -212,7 +238,10 @@ public class VideoSanitizer {
 
             // Remove old bloated un-sanitized raw copy once silent output succeeds
             if (outFile.exists() && outFile.length() > 0) {
-                try { origFile.delete(); } catch (Exception ignored) {}
+                try {
+                    origFile.delete();
+                } catch (Exception ignored) {
+                }
                 Log.i(TAG, "Successfully stripped audio track: " + outFile.getAbsolutePath());
                 return outFile.getAbsolutePath();
             }
@@ -221,8 +250,15 @@ public class VideoSanitizer {
             Log.e(TAG, "Video sanitization failed, using original", e);
             return originalPath;
         } finally {
-            try { if (muxer != null) muxer.release(); } catch (Exception ignored) {}
-            try { extractor.release(); } catch (Exception ignored) {}
+            try {
+                if (muxer != null)
+                    muxer.release();
+            } catch (Exception ignored) {
+            }
+            try {
+                extractor.release();
+            } catch (Exception ignored) {
+            }
         }
     }
 }

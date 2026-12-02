@@ -38,6 +38,7 @@ public class CounterModel implements Serializable {
     public String emoji;
     public long targetTimestamp;
     public long createdTimestamp;
+    public boolean isEnabled;
     public boolean isVisibleOnWallpaper;
     public boolean isVisibleOnLockWallpaper;
     public boolean isCountUp;
@@ -67,6 +68,7 @@ public class CounterModel implements Serializable {
         this.emoji = "🎯";
         this.targetTimestamp = System.currentTimeMillis() + (7L * 24 * 3600 * 1000);
         this.createdTimestamp = System.currentTimeMillis();
+        this.isEnabled = true;
         this.isVisibleOnWallpaper = true;
         this.isVisibleOnLockWallpaper = true;
         this.isCountUp = false;
@@ -105,6 +107,7 @@ public class CounterModel implements Serializable {
             this.emoji = other.emoji;
             this.targetTimestamp = other.targetTimestamp;
             this.createdTimestamp = other.createdTimestamp;
+            this.isEnabled = other.isEnabled;
             this.isVisibleOnWallpaper = other.isVisibleOnWallpaper;
             this.isVisibleOnLockWallpaper = other.isVisibleOnLockWallpaper;
             this.isCountUp = other.isCountUp;
@@ -133,6 +136,7 @@ public class CounterModel implements Serializable {
             json.put("emoji", emoji);
             json.put("targetTimestamp", targetTimestamp);
             json.put("createdTimestamp", createdTimestamp);
+            json.put("isEnabled", isEnabled);
             json.put("isVisibleOnWallpaper", isVisibleOnWallpaper);
             json.put("isVisibleOnLockWallpaper", isVisibleOnLockWallpaper);
             json.put("isCountUp", isCountUp);
@@ -162,6 +166,7 @@ public class CounterModel implements Serializable {
         model.emoji = json.optString("emoji", "🎯");
         model.targetTimestamp = json.optLong("targetTimestamp", System.currentTimeMillis());
         model.createdTimestamp = json.optLong("createdTimestamp", System.currentTimeMillis());
+        model.isEnabled = json.optBoolean("isEnabled", true);
         model.isVisibleOnWallpaper = json.optBoolean("isVisibleOnWallpaper", true);
         model.isVisibleOnLockWallpaper = json.optBoolean("isVisibleOnLockWallpaper", model.isVisibleOnWallpaper);
         model.isCountUp = json.optBoolean("isCountUp", false);

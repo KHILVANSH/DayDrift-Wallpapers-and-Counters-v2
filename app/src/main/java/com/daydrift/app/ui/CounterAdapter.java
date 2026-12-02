@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.daydrift.app.R;
 import com.daydrift.app.model.CounterModel;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.materialswitch.MaterialSwitch;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
 
         void onToggleHomeWallpaper(CounterModel counter);
         void onToggleLockWallpaper(CounterModel counter);
+        void onToggleEnabled(CounterModel counter, boolean enabled);
     }
 
     private final List<CounterModel> counters = new ArrayList<>();
@@ -97,6 +99,7 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
         private final TextView itemSubClock;
         private final MaterialButton btnHomeStatus;
         private final MaterialButton btnLockStatus;
+        private final MaterialSwitch switchCounterEnabled;
         private final ImageButton btnEdit;
         private final ImageButton btnDelete;
 
@@ -111,6 +114,7 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
             itemSubClock = itemView.findViewById(R.id.itemSubClock);
             btnHomeStatus = itemView.findViewById(R.id.btnHomeStatus);
             btnLockStatus = itemView.findViewById(R.id.btnLockStatus);
+            switchCounterEnabled = itemView.findViewById(R.id.switchCounterEnabled);
             btnEdit = itemView.findViewById(R.id.btnEdit);
             btnDelete = itemView.findViewById(R.id.btnDelete);
         }
@@ -118,8 +122,15 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
         void bind(CounterModel model) {
             Context ctx = itemView.getContext();
 
-            boolean isTargetedAnywhere = model.isVisibleOnWallpaper || model.isVisibleOnLockWallpaper;
+            boolean isTargetedAnywhere = model.isEnabled && (model.isVisibleOnWallpaper || model.isVisibleOnLockWallpaper);
             cardRoot.setBackgroundResource(isTargetedAnywhere ? R.drawable.bg_card_selected : R.drawable.bg_card);
+            float contentAlpha = model.isEnabled ? 1.0f : 0.48f;
+            itemEmoji.setAlpha(contentAlpha);
+            itemTitle.setAlpha(contentAlpha);
+            itemTargetDate.setAlpha(contentAlpha);
+            itemRemaining.setAlpha(contentAlpha);
+            itemSubClock.setAlpha(contentAlpha);
+
             itemEmoji.setText((model.emoji != null && !model.emoji.trim().isEmpty()) ? model.emoji : "🎯");
             itemTitle.setText((model.title != null && !model.title.trim().isEmpty()) ? model.title : "Untitled Event");
             itemTargetDate.setText(dateFormat.format(new Date(model.targetTimestamp)));
@@ -128,6 +139,14 @@ public class CounterAdapter extends RecyclerView.Adapter<CounterAdapter.CounterV
 
             styleScreenToggle(ctx, btnHomeStatus, "Home", model.isVisibleOnWallpaper);
             styleScreenToggle(ctx, btnLockStatus, "Lock", model.isVisibleOnLockWallpaper);
+            btnHomeStatus.setAlpha(model.isEnabled ? 1.0f : 0.55f);
+            btnLockStatus.setAlpha(model.isEnabled ? 1.0f : 0.55f);
+
+            switchCounterEnabled.setOnCheckedChangeListener(null);
+            switchCounterEnabled.setChecked(model.isEnabled);
+            switchCounterEnabled.setOnCheckedChangeListener((btn, isChecked) -> {
+                if (listener != null) listener.onToggleEnabled(model, isChecked);
+            });
 
             itemView.setOnClickListener(v -> {
                 if (listener != null)

@@ -17,6 +17,7 @@ import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.opengl.GLUtils;
 import android.opengl.Matrix;
+import android.os.Build;
 import android.util.Log;
 import android.view.Surface;
 import com.daydrift.app.model.CounterModel;
@@ -30,6 +31,9 @@ import java.io.FileInputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Unified 120fps OpenGL ES 2.0 Wallpaper Renderer for BOTH:
@@ -92,6 +96,7 @@ public class VideoWallpaperRenderer {
 
     private final Object frameLock = new Object();
     private boolean hasNewVideoFrame = false;
+    private static final ConcurrentHashMap<String, Float> VIDEO_FPS_CACHE = new ConcurrentHashMap<>();
     private long fpsWindowStartNanos = 0;
     private int fpsRenderCount = 0;
     private int fpsVideoFrameCount = 0;
@@ -327,7 +332,21 @@ public class VideoWallpaperRenderer {
         releaseMediaPlayer();
         isPrepared = false;
         isPausedRequested = false;
-        detectedVideoFps = VideoSanitizer.probeVideo(videoPath).fps;
+        Float cachedFps = VIDEO_FPS_CACHE.get(videoPath);
+        if (cachedFps != null && cachedFps > 0f) {
+            detectedVideoFps = cachedFps;
+        } else {
+            detectedVideoFps = 60.0f;
+            Thread probeThread = new Thread(() -> {
+                float probed = VideoSanitizer.probeVideo(videoPath).fps;
+                if (probed > 0f) {
+                    VIDEO_FPS_CACHE.put(videoPath, probed);
+                    detectedVideoFps = probed;
+                }
+            }, "DayDriftVideoProbe");
+            probeThread.setDaemon(true);
+            probeThread.start();
+        }
 
         try {
             mediaPlayer = new MediaPlayer();
@@ -350,7 +369,13 @@ public class VideoWallpaperRenderer {
                 isPrepared = true;
                 updateVideoAspectMatrix(mp.getVideoWidth(), mp.getVideoHeight());
                 if (startPosition > 0) {
-                    try { mp.seekTo(startPosition); } catch (Exception ignored) {}
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            mp.seekTo(startPosition, MediaPlayer.SEEK_CLOSEST_SYNC);
+                        } else {
+                            mp.seekTo(startPosition);
+                        }
+                    } catch (Exception ignored) {}
                 }
                 if (!isPausedRequested) {
                     try { mp.start(); } catch (Exception ignored) {}
@@ -369,6 +394,11 @@ public class VideoWallpaperRenderer {
     }
 
     public void renderMotion(WallpaperConfig config, CounterModel counter, long currentTimeMs, long frameTimeNanos, float parallaxX) {
+        renderMotion(config, counter != null ? Collections.singletonList(counter) : Collections.emptyList(),
+                currentTimeMs, frameTimeNanos, parallaxX);
+    }
+
+    public void renderMotion(WallpaperConfig config, List<CounterModel> counters, long currentTimeMs, long frameTimeNanos, float parallaxX) {
         if (!isInitialized || eglDisplay == EGL14.EGL_NO_DISPLAY || eglSurface == EGL14.EGL_NO_SURFACE) return;
         if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) return;
 
@@ -426,12 +456,16 @@ public class VideoWallpaperRenderer {
             GLES20.glDisableVertexAttribArray(mTexHandle);
         }
 
-        drawCounterOverlay(config, counter, currentTimeMs);
+        drawCounterOverlay(config, counters, currentTimeMs);
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
         recordFpsSample("MOTION", false, frameTimeNanos);
     }
 
     public void renderVideo(WallpaperConfig config, CounterModel counter, long currentTimeMs) {
+        renderVideo(config, counter != null ? Collections.singletonList(counter) : Collections.emptyList(), currentTimeMs);
+    }
+
+    public void renderVideo(WallpaperConfig config, List<CounterModel> counters, long currentTimeMs) {
         if (!isInitialized || eglDisplay == EGL14.EGL_NO_DISPLAY || eglSurface == EGL14.EGL_NO_SURFACE) return;
         if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) return;
 
@@ -480,7 +514,7 @@ public class VideoWallpaperRenderer {
             GLES20.glDisableVertexAttribArray(vTexHandle);
         }
 
-        drawCounterOverlay(config, counter, currentTimeMs);
+        drawCounterOverlay(config, counters, currentTimeMs);
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
         recordFpsSample("VIDEO", hasFrame, System.nanoTime());
     }
@@ -500,20 +534,80 @@ public class VideoWallpaperRenderer {
         }
     }
 
-    private void drawCounterOverlay(WallpaperConfig config, CounterModel counter, long currentTimeMs) {
-        boolean showCounter = (config == null || config.showCountersOnWallpaper) && counter != null && counter.isVisibleOnWallpaper;
-        if (!showCounter || overlayProgram == 0) return;
+    private void drawCounterOverlay(WallpaperConfig config, List<CounterModel> counters, long currentTimeMs) {
+        if (overlayProgram == 0 || (config != null && !config.showCountersOnWallpaper)
+                || counters == null || counters.isEmpty()) {
+            return;
+        }
+
+        int visibleCount = 0;
+        float minCy = surfaceHeight;
+        float maxCy = 0f;
+        float maxScale = 1.0f;
+        boolean anyAnimating = false;
+        int curSecKey = 0;
+        StringBuilder sigBuilder = new StringBuilder();
+
+        for (CounterModel counter : counters) {
+            if (counter == null || !counter.isEnabled || !counter.isVisibleOnWallpaper) {
+                continue;
+            }
+            visibleCount++;
+            float cy = surfaceHeight * counter.yOffset;
+            minCy = Math.min(minCy, cy);
+            maxCy = Math.max(maxCy, cy);
+            maxScale = Math.max(maxScale, Math.max(0.4f, counter.scale));
+
+            boolean effectiveCountUp = counter.isCountUp || (currentTimeMs >= counter.targetTimestamp);
+            long rem = effectiveCountUp ? Math.max(0, currentTimeMs - counter.targetTimestamp)
+                    : (counter.targetTimestamp - currentTimeMs);
+            long ms = rem % 1000L;
+            long elapsedInSec = effectiveCountUp ? ms : (1000L - ms);
+            int curSec = (int) (rem / 1000L);
+            curSecKey = (curSecKey * 31) ^ curSec;
+
+            if ((elapsedInSec < 440L && !CounterModel.ANIM_NONE.equals(counter.animationStyle))
+                    || CounterModel.STYLE_SPEEDO_GAUGE.equals(counter.layoutStyle)
+                    || CounterModel.STYLE_ARC_DIAL.equals(counter.layoutStyle)
+                    || CounterModel.STYLE_RING.equals(counter.layoutStyle)) {
+                anyAnimating = true;
+            }
+
+            sigBuilder.append(counter.id).append('|')
+                    .append(counter.layoutStyle).append('|')
+                    .append(counter.animationStyle).append('|')
+                    .append(counter.title).append('|')
+                    .append(counter.titleColor).append('|')
+                    .append(counter.showTitle).append('|')
+                    .append(counter.showEmoji).append('|')
+                    .append(counter.emoji).append('|')
+                    .append(counter.showTimeTags).append('|')
+                    .append(counter.xOffset).append('|')
+                    .append(counter.yOffset).append('|')
+                    .append(counter.scale).append('|')
+                    .append(counter.rotation).append('|')
+                    .append(counter.fontFamily).append('|')
+                    .append(counter.countColor).append('|')
+                    .append(counter.isCountUp).append('|')
+                    .append(counter.targetTimestamp).append(';');
+        }
+
+        if (visibleCount == 0) {
+            return;
+        }
 
         float density = context.getResources().getDisplayMetrics().scaledDensity;
-        float cy = surfaceHeight * counter.yOffset;
-        float counterScale = Math.max(0.4f, counter.scale);
-        int halfBand = Math.round(240f * density * Math.max(1.0f, counterScale));
-        int desiredTop = Math.max(0, Math.round(cy - halfBand));
-        int desiredBottom = Math.min(surfaceHeight, Math.round(cy + halfBand));
+        int halfBand = Math.round(250f * density * maxScale);
+        int desiredTop = Math.max(0, Math.round(minCy - halfBand));
+        int desiredBottom = Math.min(surfaceHeight, Math.round(maxCy + halfBand));
         int desiredH = Math.max(120, desiredBottom - desiredTop);
 
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId);
+
         boolean allocatedNew = false;
-        if (overlayBitmap == null || overlayBitmap.isRecycled() || bandWidth != surfaceWidth || Math.abs(bandHeight - desiredH) > 48 || bandTopPx != desiredTop) {
+        if (overlayBitmap == null || overlayBitmap.isRecycled() || bandWidth != surfaceWidth
+                || Math.abs(bandHeight - desiredH) > 48 || bandTopPx != desiredTop) {
             if (overlayBitmap != null && !overlayBitmap.isRecycled()) {
                 overlayBitmap.recycle();
             }
@@ -521,38 +615,29 @@ public class VideoWallpaperRenderer {
             bandHeight = desiredH;
             bandTopPx = desiredTop;
             overlayBitmap = Bitmap.createBitmap(bandWidth, bandHeight, Bitmap.Config.ARGB_8888);
+            overlayBitmap.setHasAlpha(true);
             overlayCanvas = new Canvas(overlayBitmap);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId);
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, overlayBitmap, 0);
             allocatedNew = true;
             updateOverlayQuadBuffer(desiredTop, desiredTop + bandHeight);
         }
 
-        // Only re-rasterize & re-upload counter bitmap during active digit roll transitions or on second tick
-        boolean effectiveCountUp = counter.isCountUp || (currentTimeMs >= counter.targetTimestamp);
-        long rem = effectiveCountUp ? Math.max(0, currentTimeMs - counter.targetTimestamp) : (counter.targetTimestamp - currentTimeMs);
-        long ms = rem % 1000L;
-        long elapsedInSec = effectiveCountUp ? ms : (1000L - ms);
-        int curSec = (int) (rem / 1000L);
-        String sig = counter.id + "_" + counter.layoutStyle + "_" + counter.animationStyle + "_" + counter.title + "_" + counter.xOffset + "_" + counter.yOffset + "_" + counter.scale + "_" + counter.rotation + "_" + counter.fontFamily + "_" + counter.countColor;
-
-        boolean animating = (elapsedInSec < 440L && !CounterModel.ANIM_NONE.equals(counter.animationStyle))
-                || CounterModel.STYLE_SPEEDO_GAUGE.equals(counter.layoutStyle)
-                || CounterModel.STYLE_ARC_DIAL.equals(counter.layoutStyle);
-
-        boolean needsUpload = allocatedNew || animating || (curSec != lastOverlaySecond) || !sig.equals(lastOverlaySignature);
-
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId);
+        String sig = sigBuilder.toString();
+        boolean needsUpload = allocatedNew || anyAnimating || (curSecKey != lastOverlaySecond)
+                || !sig.equals(lastOverlaySignature);
 
         if (needsUpload && overlayCanvas != null) {
             overlayCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
             overlayCanvas.save();
             overlayCanvas.translate(0, -bandTopPx);
-            counterRenderer.renderCounter(overlayCanvas, surfaceWidth, surfaceHeight, counter, currentTimeMs);
+            for (CounterModel counter : counters) {
+                if (counter != null && counter.isEnabled && counter.isVisibleOnWallpaper) {
+                    counterRenderer.renderCounter(overlayCanvas, surfaceWidth, surfaceHeight, counter, currentTimeMs);
+                }
+            }
             overlayCanvas.restore();
             GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, overlayBitmap);
-            lastOverlaySecond = curSec;
+            lastOverlaySecond = curSecKey;
             lastOverlaySignature = sig;
         }
 
@@ -632,6 +717,9 @@ public class VideoWallpaperRenderer {
         if (mediaPlayer != null) {
             try {
                 lastPlaybackPosition = mediaPlayer.getCurrentPosition();
+            } catch (Exception ignored) {}
+            try {
+                mediaPlayer.setSurface(null);
             } catch (Exception ignored) {}
             try {
                 if (mediaPlayer.isPlaying()) mediaPlayer.stop();

@@ -529,12 +529,27 @@ public class MainActivity extends AppCompatActivity {
             public void onToggleLockWallpaper(CounterModel counter) {
                 counterRepo.toggleWallpaperCounterForScreen(counter.id, WallpaperRepository.TARGET_LOCK);
             }
+
+            @Override
+            public void onToggleEnabled(CounterModel counter, boolean enabled) {
+                counterRepo.setCounterEnabled(counter.id, enabled);
+            }
         });
         recyclerCounters.setAdapter(counterAdapter);
 
         ExtendedFloatingActionButton fabNew = findViewById(R.id.fabNewCounter);
         fabNew.setOnClickListener(v -> CounterEditorDialog.show(MainActivity.this, null, draftConfig,
-                saved -> counterRepo.saveCounter(saved)));
+                saved -> {
+                    List<CounterModel> existing = counterRepo.getAllCounters();
+                    for (CounterModel other : existing) {
+                        if (other.isEnabled && Math.abs(other.yOffset - saved.yOffset) < 0.08f
+                                && Math.abs(other.xOffset - saved.xOffset) < 0.08f) {
+                            saved.yOffset = other.yOffset < 0.5f ? 0.65f : 0.28f;
+                            break;
+                        }
+                    }
+                    counterRepo.saveCounter(saved);
+                }));
 
         findViewById(R.id.btnOpenStudioFromCounters)
                 .setOnClickListener(v -> bottomNavigation.setSelectedItemId(R.id.nav_studio));
@@ -555,7 +570,10 @@ public class MainActivity extends AppCompatActivity {
         // Preview controls
         studioPreviewView.setInteractive(!isPreviewTouchLocked);
         studioPreviewView.setOnTransformChangeListener((x, y, scale, rot) -> {
-            CounterModel active = counterRepo.getActiveWallpaperCounterForScreen(activeStudioTarget);
+            CounterModel active = studioPreviewView.getSelectedCounter();
+            if (active == null) {
+                active = counterRepo.getActiveWallpaperCounterForScreen(activeStudioTarget);
+            }
             if (active != null) {
                 CounterModel real = null;
                 for (CounterModel c : counterRepo.getAllCounters()) {
@@ -1144,8 +1162,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void syncStudioPreviewSurface() {
-        CounterModel activeCounter = counterRepo.getActiveWallpaperCounterForScreen(activeStudioTarget);
-        studioPreviewView.setConfig(draftConfig, activeCounter);
+        List<CounterModel> activeCounters = counterRepo.getActiveWallpaperCountersForScreen(activeStudioTarget);
+        studioPreviewView.setConfig(draftConfig, activeCounters);
 
         String type = draftConfig.backgroundType != null ? draftConfig.backgroundType : WallpaperConfig.TYPE_MOTION;
         boolean isMotion = WallpaperConfig.TYPE_MOTION.equals(type);
@@ -1704,14 +1722,14 @@ public class MainActivity extends AppCompatActivity {
         }
 
         tvSummaryMode.setText(modeLabel);
-        CounterModel homeCounter = counterRepo.getActiveWallpaperCounterForScreen(WallpaperRepository.TARGET_HOME);
-        CounterModel lockCounter = counterRepo.getActiveWallpaperCounterForScreen(WallpaperRepository.TARGET_LOCK);
+        List<CounterModel> homeCounters = counterRepo.getActiveWallpaperCountersForScreen(WallpaperRepository.TARGET_HOME);
+        List<CounterModel> lockCounters = counterRepo.getActiveWallpaperCountersForScreen(WallpaperRepository.TARGET_LOCK);
         String counterDesc;
         if (!homeCfg.showCountersOnWallpaper && !lockCfg.showCountersOnWallpaper) {
             counterDesc = "Counters hidden in Studio";
         } else {
-            String hStr = (homeCfg.showCountersOnWallpaper && homeCounter != null) ? homeCounter.title : "Off";
-            String lStr = (lockCfg.showCountersOnWallpaper && lockCounter != null) ? lockCounter.title : "Off";
+            String hStr = homeCfg.showCountersOnWallpaper ? formatCounterListSummary(homeCounters) : "Off";
+            String lStr = lockCfg.showCountersOnWallpaper ? formatCounterListSummary(lockCounters) : "Off";
             counterDesc = "Counters • Home: " + hStr + " • Lock: " + lStr;
         }
         String statusText = activeSystem ? getActiveWallpaperDescription() : "Tap Apply to set wallpaper";
@@ -1719,6 +1737,16 @@ public class MainActivity extends AppCompatActivity {
 
         dotSummaryStatus.setBackgroundResource(
                 activeSystem ? R.drawable.bg_pill_active : R.drawable.bg_pill);
+    }
+
+    private String formatCounterListSummary(List<CounterModel> counters) {
+        if (counters == null || counters.isEmpty()) {
+            return "Off";
+        }
+        if (counters.size() == 1) {
+            return counters.get(0).title;
+        }
+        return counters.size() + " active";
     }
 
     private String sceneDisplayName(String sceneId) {
@@ -1737,7 +1765,7 @@ public class MainActivity extends AppCompatActivity {
         refreshCountersList();
         refreshHeaderAndSummary();
         if (currentTabId == R.id.nav_studio) {
-            studioPreviewView.setConfig(draftConfig, counterRepo.getActiveWallpaperCounterForScreen(activeStudioTarget));
+            studioPreviewView.setConfig(draftConfig, counterRepo.getActiveWallpaperCountersForScreen(activeStudioTarget));
         }
     }
 

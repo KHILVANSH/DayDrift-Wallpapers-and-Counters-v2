@@ -74,17 +74,23 @@ public class CounterRepository {
     }
 
     public synchronized CounterModel getActiveWallpaperCounterForScreen(String targetScreen) {
+        List<CounterModel> active = getActiveWallpaperCountersForScreen(targetScreen);
+        return active.isEmpty() ? null : active.get(0);
+    }
+
+    public synchronized List<CounterModel> getActiveWallpaperCountersForScreen(String targetScreen) {
         boolean isLock = WallpaperRepository.isLockTarget(targetScreen);
+        List<CounterModel> result = new ArrayList<>();
         for (CounterModel model : cachedCounters) {
-            boolean matches = isLock ? model.isVisibleOnLockWallpaper : model.isVisibleOnWallpaper;
+            boolean matches = model.isEnabled && (isLock ? model.isVisibleOnLockWallpaper : model.isVisibleOnWallpaper);
             if (matches) {
                 CounterModel copy = CounterModel.fromJsonObject(model.toJsonObject());
                 // Renderer and preview views check isVisibleOnWallpaper before drawing.
                 copy.isVisibleOnWallpaper = true;
-                return copy;
+                result.add(copy);
             }
         }
-        return null;
+        return result;
     }
 
     public synchronized CounterModel getPrimaryOrFirstCounter() {
@@ -108,16 +114,6 @@ public class CounterRepository {
 
     public synchronized void saveCounter(CounterModel counter) {
         CounterModel savedCopy = CounterModel.fromJsonObject(counter.toJsonObject());
-        for (CounterModel m : cachedCounters) {
-            if (!m.id.equals(savedCopy.id)) {
-                if (savedCopy.isVisibleOnWallpaper) {
-                    m.isVisibleOnWallpaper = false;
-                }
-                if (savedCopy.isVisibleOnLockWallpaper) {
-                    m.isVisibleOnLockWallpaper = false;
-                }
-            }
-        }
         boolean found = false;
         for (int i = 0; i < cachedCounters.size(); i++) {
             if (cachedCounters.get(i).id.equals(savedCopy.id)) {
@@ -130,6 +126,18 @@ public class CounterRepository {
             cachedCounters.add(0, savedCopy);
         }
         saveToPrefs();
+    }
+
+    public synchronized void setCounterEnabled(String id, boolean enabled) {
+        for (CounterModel model : cachedCounters) {
+            if (model.id.equals(id)) {
+                if (model.isEnabled != enabled) {
+                    model.isEnabled = enabled;
+                    saveToPrefs();
+                }
+                break;
+            }
+        }
     }
 
     public synchronized void deleteCounter(String id) {
@@ -150,6 +158,9 @@ public class CounterRepository {
         boolean isLock = WallpaperRepository.isLockTarget(targetScreen);
         for (CounterModel model : cachedCounters) {
             boolean selected = model.id.equals(id);
+            if (selected) {
+                model.isEnabled = true;
+            }
             if (isLock) {
                 model.isVisibleOnLockWallpaper = selected;
             } else {
@@ -166,18 +177,19 @@ public class CounterRepository {
     public synchronized void toggleWallpaperCounterForScreen(String id, String targetScreen) {
         boolean isLock = WallpaperRepository.isLockTarget(targetScreen);
         for (CounterModel model : cachedCounters) {
-            if (isLock) {
-                if (model.id.equals(id)) {
+            if (model.id.equals(id)) {
+                if (isLock) {
                     model.isVisibleOnLockWallpaper = !model.isVisibleOnLockWallpaper;
+                    if (model.isVisibleOnLockWallpaper) {
+                        model.isEnabled = true;
+                    }
                 } else {
-                    model.isVisibleOnLockWallpaper = false;
-                }
-            } else {
-                if (model.id.equals(id)) {
                     model.isVisibleOnWallpaper = !model.isVisibleOnWallpaper;
-                } else {
-                    model.isVisibleOnWallpaper = false;
+                    if (model.isVisibleOnWallpaper) {
+                        model.isEnabled = true;
+                    }
                 }
+                break;
             }
         }
         saveToPrefs();

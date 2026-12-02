@@ -36,6 +36,7 @@ import com.daydrift.app.view.LiveWallpaperPreviewView;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.List;
 import java.util.Locale;
 
 public class EnlargedPreviewActivity extends AppCompatActivity {
@@ -48,6 +49,7 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
     private CounterRepository counterRepo;
     private String targetScreen = WallpaperRepository.TARGET_HOME;
     private WallpaperConfig wallpaperConfig;
+    private List<CounterModel> activeCountersList;
     private CounterModel counterWorkingCopy;
 
     private GLMotionTextureView enlargedMotionView;
@@ -87,6 +89,7 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
         }
 
         String cntJson = getIntent().getStringExtra(EXTRA_COUNTER_JSON);
+        activeCountersList = counterRepo.getActiveWallpaperCountersForScreen(targetScreen);
         if (cntJson != null) {
             try {
                 counterWorkingCopy = CounterModel.fromJsonObject(new JSONObject(cntJson));
@@ -100,6 +103,10 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
                     : new CounterModel("Milestone", System.currentTimeMillis() + (14L * 24 * 3600 * 1000), "🎯");
         }
         counterWorkingCopy.isVisibleOnWallpaper = true;
+        counterWorkingCopy.isEnabled = true;
+        if (activeCountersList == null || activeCountersList.isEmpty()) {
+            activeCountersList = java.util.Collections.singletonList(counterWorkingCopy);
+        }
 
         bindViewsAndInsets();
         setupPreviewEngine();
@@ -144,11 +151,15 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
             closeCleanly();
         });
         findViewById(R.id.btnResetTransform).setOnClickListener(v -> {
+            CounterModel sel = enlargedPreviewView.getSelectedCounter();
+            if (sel != null) {
+                counterWorkingCopy = sel;
+            }
             counterWorkingCopy.xOffset = 0.5f;
             counterWorkingCopy.yOffset = 0.45f;
             counterWorkingCopy.scale = 1.0f;
             counterWorkingCopy.rotation = 0f;
-            enlargedPreviewView.setConfig(wallpaperConfig, counterWorkingCopy);
+            enlargedPreviewView.invalidate();
             updateMetricsText();
             saveTransform();
             Toast.makeText(this, "Placement reset to center", Toast.LENGTH_SHORT).show();
@@ -158,10 +169,15 @@ public class EnlargedPreviewActivity extends AppCompatActivity {
     private void setupPreviewEngine() {
         enlargedPreviewView.setPreviewMode(LiveWallpaperPreviewView.MODE_PHONE_MOCKUP);
         enlargedPreviewView.setInteractive(true);
-        enlargedPreviewView.setConfig(wallpaperConfig, counterWorkingCopy);
+        enlargedPreviewView.setConfig(wallpaperConfig, activeCountersList);
         updateMetricsText();
 
         enlargedPreviewView.setOnTransformChangeListener((x, y, scale, rot) -> {
+            CounterModel sel = enlargedPreviewView.getSelectedCounter();
+            if (sel != null && (counterWorkingCopy == null || !sel.id.equals(counterWorkingCopy.id))) {
+                saveTransform();
+                counterWorkingCopy = sel;
+            }
             counterWorkingCopy.xOffset = x;
             counterWorkingCopy.yOffset = y;
             counterWorkingCopy.scale = scale;
